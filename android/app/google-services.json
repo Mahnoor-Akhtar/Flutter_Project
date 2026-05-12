@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "427488320304",
+    "project_id": "mysawari-176f7",
+    "storage_bucket": "mysawari-176f7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:427488320304:android:dc1377c3575a8eaa7086f5",
+        "android_client_info": {
+          "package_name": "com.example.sawari"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVnJ7nbOd1sC1m-I87VUma227svFE_sQI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
