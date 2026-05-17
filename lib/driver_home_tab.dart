@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
 
 class DriverHomeTab extends StatefulWidget {
   const DriverHomeTab({super.key});
@@ -16,6 +17,68 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
   // Default camera: Lahore, Pakistan
   static const LatLng _defaultPosition = LatLng(31.5204, 74.3587);
   static const double _defaultZoom = 14.5;
+
+  LatLng? _currentPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _getCurrentLocation();
+  }
+
+  Future<void> _getCurrentLocation() async {
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        debugPrint("Location services are disabled.");
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          debugPrint("Location permissions are denied.");
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        debugPrint("Location permissions are permanently denied.");
+        return;
+      }
+
+      // Fetch immediate current location
+      Position position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _currentPosition = LatLng(position.latitude, position.longitude);
+      });
+
+      // Move camera to user's real coordinate
+      _mapController.move(_currentPosition!, _defaultZoom);
+
+      // Listen to location updates to keep the dot live
+      Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
+      ).listen((Position position) {
+        if (!mounted) return;
+        setState(() {
+          _currentPosition = LatLng(position.latitude, position.longitude);
+        });
+      });
+    } catch (e) {
+      debugPrint("Error fetching location: $e");
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,13 +96,52 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
             initialZoom: _defaultZoom,
           ),
           children: [
-            TileLayer(
-              urlTemplate: isDark
-                  ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-                  : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              subdomains: const ['a', 'b', 'c', 'd'],
-              userAgentPackageName: 'com.example.sawari',
-            ),
+            if (isDark)
+              TileLayer(
+                urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+                subdomains: const ['a', 'b', 'c', 'd'],
+                userAgentPackageName: 'com.example.sawari',
+              )
+            else
+              TileLayer(
+                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                subdomains: const ['0', '1', '2', '3'],
+                userAgentPackageName: 'com.example.sawari',
+              ),
+            if (_currentPosition != null)
+              MarkerLayer(
+                markers: [
+                  Marker(
+                    point: _currentPosition!,
+                    width: 36,
+                    height: 36,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withValues(alpha: 0.18),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E88E5),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.blue.withValues(alpha: 0.4),
+                                blurRadius: 6,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
           ],
         ),
 
@@ -174,7 +276,11 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                 mini: true,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 onPressed: () {
-                  _mapController.move(_defaultPosition, _defaultZoom);
+                  if (_currentPosition != null) {
+                    _mapController.move(_currentPosition!, _defaultZoom);
+                  } else {
+                    _mapController.move(_defaultPosition, _defaultZoom);
+                  }
                 },
                 child: Icon(Icons.my_location, color: theme.colorScheme.primary),
               ),

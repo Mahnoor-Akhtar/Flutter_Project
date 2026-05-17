@@ -1,6 +1,10 @@
+import 'dart:io';
+import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
 import 'main.dart';
 
 class PassengerHomeTab extends StatefulWidget {
@@ -19,6 +23,674 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
   static const LatLng _defaultPosition = LatLng(31.5204, 74.3587);
   static const double _defaultZoom = 14.5;
 
+  LatLng? _currentPosition;
+
+  // Search & Routing state variables
+  String _pickupAddress = "Lahore, Pakistan";
+  LatLng? _pickupLatLng = _defaultPosition;
+  String _destinationAddress = "Where to & for how much?";
+  LatLng? _destinationLatLng;
+
+  bool _isSearching = false;
+  bool _searchingForPickup = false;
+  bool _isLoadingSearchResults = false;
+  List<dynamic> _searchResults = [];
+
+  final TextEditingController _pickupSearchController = TextEditingController();
+  final TextEditingController _destinationSearchController = TextEditingController();
+  final FocusNode _pickupFocusNode = FocusNode();
+  final FocusNode _destinationFocusNode = FocusNode();
+
+  Timer? _debounceTimer;
+  bool _isRouteSelected = false;
+  List<LatLng> _routePoints = [];
+  double _routeDistanceKm = 0.0;
+  double _routeDurationMin = 0.0;
+  String _selectedVehicle = 'Ride';
+  bool _isReverseGeocoding = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _getCurrentLocation();
+  }
+
+  Future<void> _getCurrentLocation() async {
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        debugPrint("Location services are disabled.");
+        return;
+      }
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          debugPrint("Location permissions are denied.");
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        debugPrint("Location permissions are permanently denied.");
+        return;
+      }
+
+      // Fetch immediate current location
+      Position position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _currentPosition = LatLng(position.latitude, position.longitude);
+        _pickupLatLng = _currentPosition;
+      });
+
+      // Reverse geocode initial user coordinate to get real address
+      _reverseGeocode(_currentPosition!);
+
+      // Move camera to user's real coordinate
+      _mapController.move(_currentPosition!, _defaultZoom);
+
+      // Listen to location updates to keep the dot live
+      Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 5,
+        ),
+      ).listen((Position position) {
+        if (!mounted) return;
+        setState(() {
+          _currentPosition = LatLng(position.latitude, position.longitude);
+        });
+      });
+    } catch (e) {
+      debugPrint("Error fetching location: $e");
+    }
+  }
+
+  // --- Map & Search APIs implementation ---
+
+  Future<void> _reverseGeocode(LatLng point) async {
+    if (_isRouteSelected) return; // Don't reverse geocode if route is already locked!
+    setState(() {
+      _isReverseGeocoding = true;
+    });
+    try {
+      final client = HttpClient();
+      final url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.latitude}&lon=${point.longitude}&addressdetails=1';
+      final request = await client.getUrl(Uri.parse(url));
+      request.headers.set('User-Agent', 'SawariApp/1.0 (noorl@desktop.sawari)');
+      final response = await request.close();
+      
+      if (response.statusCode == 200) {
+        final responseBody = await response.transform(utf8.decoder).join();
+        final data = json.decode(responseBody);
+        
+        String displayName = data['display_name'] ?? 'Selected Location';
+        final address = data['address'];
+        String simplified = '';
+        if (address != null) {
+          final road = address['road'] ?? address['suburb'] ?? address['neighbourhood'] ?? address['village'] ?? address['hamlet'];
+          final city = address['city'] ?? address['town'] ?? address['suburb'] ?? address['county'];
+          if (road != null && city != null) {
+            simplified = '$road, $city';
+          } else if (road != null) {
+            simplified = '$road';
+          } else if (city != null) {
+            simplified = '$city';
+          } else {
+            simplified = displayName.split(',').take(2).join(',');
+          }
+        } else {
+          simplified = displayName.split(',').take(2).join(',');
+        }
+        
+        if (mounted) {
+          setState(() {
+            _pickupAddress = simplified;
+            _pickupLatLng = point;
+            _isReverseGeocoding = false;
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _isReverseGeocoding = false;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Error reverse geocoding: $e");
+      if (mounted) {
+        setState(() {
+          _isReverseGeocoding = false;
+        });
+      }
+    }
+  }
+
+  void _onMapMoved(LatLng center) {
+    if (_isRouteSelected || _isSearching) return;
+    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 600), () {
+      _reverseGeocode(center);
+    });
+  }
+
+  Future<void> _searchPlaces(String query) async {
+    if (query.trim().isEmpty) {
+      setState(() {
+        _searchResults = [];
+        _isLoadingSearchResults = false;
+      });
+      return;
+    }
+    
+    setState(() {
+      _isLoadingSearchResults = true;
+    });
+    
+    try {
+      final client = HttpClient();
+      final encodedQuery = Uri.encodeComponent(query);
+      // OSM Nominatim autocomplete API. Focus in Pakistan context by default
+      final url = 'https://nominatim.openstreetmap.org/search?format=json&q=$encodedQuery&addressdetails=1&limit=6&countrycodes=pk';
+      
+      final request = await client.getUrl(Uri.parse(url));
+      request.headers.set('User-Agent', 'SawariApp/1.0 (noorl@desktop.sawari)');
+      final response = await request.close();
+      
+      if (response.statusCode == 200) {
+        final responseBody = await response.transform(utf8.decoder).join();
+        final data = json.decode(responseBody);
+        
+        if (mounted) {
+          setState(() {
+            _searchResults = data as List? ?? [];
+            _isLoadingSearchResults = false;
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _isLoadingSearchResults = false;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Error searching places: $e");
+      if (mounted) {
+        setState(() {
+          _isLoadingSearchResults = false;
+        });
+      }
+    }
+  }
+
+  void _onSearchTextChanged(String text) {
+    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
+    _debounceTimer = Timer(const Duration(milliseconds: 500), () {
+      _searchPlaces(text);
+    });
+  }
+
+  Future<void> _calculateRoute() async {
+    if (_pickupLatLng == null || _destinationLatLng == null) return;
+    
+    try {
+      final client = HttpClient();
+      final url = 'http://router.project-osrm.org/route/v1/driving/'
+          '${_pickupLatLng!.longitude},${_pickupLatLng!.latitude};'
+          '${_destinationLatLng!.longitude},${_destinationLatLng!.latitude}'
+          '?overview=full&geometries=geojson';
+      
+      final request = await client.getUrl(Uri.parse(url));
+      request.headers.set('User-Agent', 'SawariApp/1.0');
+      final response = await request.close();
+      
+      if (response.statusCode == 200) {
+        final responseBody = await response.transform(utf8.decoder).join();
+        final data = json.decode(responseBody);
+        
+        final routes = data['routes'] as List?;
+        if (routes != null && routes.isNotEmpty) {
+          final route = routes[0];
+          final distanceMeters = (route['distance'] as num?)?.toDouble() ?? 0.0;
+          final durationSeconds = (route['duration'] as num?)?.toDouble() ?? 0.0;
+          
+          final geometry = route['geometry'];
+          final coordinates = geometry['coordinates'] as List?;
+          
+          List<LatLng> points = [];
+          if (coordinates != null) {
+            for (var coord in coordinates) {
+              final lon = (coord[0] as num).toDouble();
+              final lat = (coord[1] as num).toDouble();
+              points.add(LatLng(lat, lon));
+            }
+          }
+          
+          if (mounted) {
+            setState(() {
+              _routePoints = points;
+              _routeDistanceKm = distanceMeters / 1000.0;
+              _routeDurationMin = durationSeconds / 60.0;
+              _isRouteSelected = true;
+            });
+            
+            _fitMapBounds();
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Error calculating route: $e");
+    }
+  }
+
+  void _fitMapBounds() {
+    if (_pickupLatLng == null || _destinationLatLng == null) return;
+    
+    final bounds = LatLngBounds.fromPoints([_pickupLatLng!, _destinationLatLng!]);
+    try {
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.symmetric(horizontal: 50.0, vertical: 120.0),
+        ),
+      );
+    } catch (e) {
+      final centerLat = (_pickupLatLng!.latitude + _destinationLatLng!.latitude) / 2;
+      final centerLng = (_pickupLatLng!.longitude + _destinationLatLng!.longitude) / 2;
+      _mapController.move(LatLng(centerLat, centerLng), 12.0);
+    }
+  }
+
+  void _clearTrip() {
+    setState(() {
+      _isRouteSelected = false;
+      _destinationAddress = "Where to & for how much?";
+      _destinationLatLng = null;
+      _routePoints = [];
+      _routeDistanceKm = 0.0;
+      _routeDurationMin = 0.0;
+      _pickupAddress = "Lahore, Pakistan";
+      _pickupLatLng = _currentPosition ?? _defaultPosition;
+    });
+    if (_currentPosition != null) {
+      _mapController.move(_currentPosition!, _defaultZoom);
+      _reverseGeocode(_currentPosition!);
+    } else {
+      _mapController.move(_defaultPosition, _defaultZoom);
+      _reverseGeocode(_defaultPosition);
+    }
+  }
+
+  double _calculateFare(String vehicleType) {
+    if (!_isRouteSelected || _routeDistanceKm <= 0.0) return 0.0;
+    switch (vehicleType) {
+      case 'Rickshaw':
+        return 80.0 + (_routeDistanceKm * 40.0) + (_routeDurationMin * 3.0);
+      case 'Moto':
+        return 50.0 + (_routeDistanceKm * 25.0) + (_routeDurationMin * 2.0);
+      case 'City to City':
+        return 300.0 + (_routeDistanceKm * 100.0);
+      case 'Ride':
+      default:
+        return 150.0 + (_routeDistanceKm * 70.0) + (_routeDurationMin * 5.0);
+    }
+  }
+
+  void _selectSearchResult(dynamic result) {
+    final latStr = result['lat'] as String?;
+    final lonStr = result['lon'] as String?;
+    if (latStr == null || lonStr == null) return;
+    
+    final lat = double.tryParse(latStr);
+    final lon = double.tryParse(lonStr);
+    if (lat == null || lon == null) return;
+    
+    final point = LatLng(lat, lon);
+    
+    String displayName = result['display_name'] ?? 'Selected Location';
+    final address = result['address'];
+    String simplified = '';
+    if (address != null) {
+      final road = address['road'] ?? address['suburb'] ?? address['neighbourhood'] ?? address['village'] ?? address['hamlet'];
+      final city = address['city'] ?? address['town'] ?? address['suburb'] ?? address['county'];
+      if (road != null && city != null) {
+        simplified = '$road, $city';
+      } else if (road != null) {
+        simplified = '$road';
+      } else if (city != null) {
+        simplified = '$city';
+      } else {
+        simplified = displayName.split(',').take(2).join(',');
+      }
+    } else {
+      simplified = displayName.split(',').take(2).join(',');
+    }
+    
+    setState(() {
+      if (_searchingForPickup) {
+        _pickupAddress = simplified;
+        _pickupLatLng = point;
+        _pickupSearchController.text = simplified;
+        _searchingForPickup = false;
+        _searchResults = [];
+        _isLoadingSearchResults = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _destinationFocusNode.requestFocus();
+        });
+      } else {
+        _destinationAddress = simplified;
+        _destinationLatLng = point;
+        _destinationSearchController.text = simplified;
+        _isSearching = false;
+        _searchResults = [];
+        _isLoadingSearchResults = false;
+        
+        _mapController.move(point, _defaultZoom);
+        _calculateRoute();
+      }
+    });
+  }
+
+  Widget _buildSearchOverlay(bool isDark, ThemeData theme, double topPadding) {
+    return Positioned.fill(
+      child: Container(
+        color: theme.scaffoldBackgroundColor,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface),
+                          onPressed: () {
+                            setState(() {
+                              _isSearching = false;
+                            });
+                          },
+                        ),
+                        Text(
+                          'Plan your ride',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Colors.green,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _pickupSearchController,
+                            focusNode: _pickupFocusNode,
+                            onTap: () {
+                              setState(() {
+                                _searchingForPickup = true;
+                                _searchResults = [];
+                              });
+                            },
+                            onChanged: _onSearchTextChanged,
+                            decoration: InputDecoration(
+                              hintText: 'Search pickup location',
+                              filled: true,
+                              fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide.none,
+                              ),
+                              suffixIcon: _pickupSearchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () {
+                                        _pickupSearchController.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _destinationSearchController,
+                            focusNode: _destinationFocusNode,
+                            onTap: () {
+                              setState(() {
+                                _searchingForPickup = false;
+                                _searchResults = [];
+                              });
+                            },
+                            onChanged: _onSearchTextChanged,
+                            decoration: InputDecoration(
+                              hintText: 'Where to?',
+                              filled: true,
+                              fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide.none,
+                              ),
+                              suffixIcon: _destinationSearchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () {
+                                        _destinationSearchController.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              if (_isLoadingSearchResults)
+                const LinearProgressIndicator(),
+              Expanded(
+                child: _isLoadingSearchResults && _searchResults.isEmpty
+                    ? const Center(child: CircularProgressIndicator())
+                    : _searchResults.isNotEmpty
+                        ? ListView.separated(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _searchResults.length,
+                            separatorBuilder: (context, index) => const Divider(),
+                            itemBuilder: (context, index) {
+                              final result = _searchResults[index];
+                              final displayName = result['display_name'] as String? ?? '';
+                              final nameList = displayName.split(',');
+                              final primaryName = nameList.first;
+                              final secondaryName = nameList.skip(1).join(',').trim();
+
+                              return ListTile(
+                                leading: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(Icons.location_on, color: theme.colorScheme.primary),
+                                ),
+                                title: Text(
+                                  primaryName,
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                subtitle: Text(
+                                  secondaryName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onTap: () => _selectSearchResult(result),
+                              );
+                            },
+                          )
+                        : _buildDefaultSuggestions(isDark, theme),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDefaultSuggestions(bool isDark, ThemeData theme) {
+    final popularLocations = [
+      {
+        'name': 'Use Current Location',
+        'sub': _currentPosition != null ? 'Use your GPS coordinates' : 'GPS not available',
+        'lat': _currentPosition?.latitude.toString(),
+        'lon': _currentPosition?.longitude.toString(),
+        'isCurrent': true,
+      },
+      {
+        'name': 'Allama Iqbal International Airport',
+        'sub': 'Airport Road, Lahore',
+        'lat': '31.5216',
+        'lon': '74.4036',
+      },
+      {
+        'name': 'Lahore Junction Railway Station',
+        'sub': 'Station Road, Lahore',
+        'lat': '31.5746',
+        'lon': '74.3353',
+      },
+      {
+        'name': 'Emporium Mall',
+        'sub': 'Johar Town, Lahore',
+        'lat': '31.4688',
+        'lon': '74.2741',
+      },
+      {
+        'name': 'Gaddafi Stadium',
+        'sub': 'Gulberg III, Lahore',
+        'lat': '31.5135',
+        'lon': '74.3323',
+      },
+      {
+        'name': 'Minar-e-Pakistan',
+        'sub': 'Walled City, Lahore',
+        'lat': '31.5925',
+        'lon': '74.3095',
+      },
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12.0),
+          child: Text(
+            'POPULAR LOCATIONS',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+              color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+        ...popularLocations.map((loc) {
+          final isCurrent = loc['isCurrent'] == true;
+          final name = loc['name'] as String;
+          final sub = loc['sub'] as String;
+          return Column(
+            children: [
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isCurrent
+                        ? Colors.green.withValues(alpha: 0.1)
+                        : theme.colorScheme.primary.withValues(alpha: 0.05),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isCurrent ? Icons.my_location : Icons.star,
+                    color: isCurrent ? Colors.green : theme.colorScheme.primary,
+                  ),
+                ),
+                title: Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  if (loc['lat'] == null || loc['lon'] == null) return;
+                  final result = {
+                    'display_name': '$name, $sub',
+                    'lat': loc['lat'],
+                    'lon': loc['lon'],
+                    'address': {
+                      'road': name,
+                      'city': 'Lahore',
+                    }
+                  };
+                  _selectSearchResult(result);
+                },
+              ),
+              const Divider(),
+            ],
+          );
+        }),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -33,17 +705,115 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         // 1. Real Map using OpenStreetMap
         FlutterMap(
           mapController: _mapController,
-          options: const MapOptions(
+          options: MapOptions(
             initialCenter: _defaultPosition,
             initialZoom: _defaultZoom,
+            onPositionChanged: (position, hasGesture) {
+              if (hasGesture) {
+                _onMapMoved(position.center);
+              }
+            },
           ),
           children: [
-            TileLayer(
-              urlTemplate: isDark
-                  ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-                  : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              subdomains: const ['a', 'b', 'c', 'd'],
-              userAgentPackageName: 'com.example.sawari',
+            if (isDark)
+              TileLayer(
+                urlTemplate:
+                    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+                subdomains: const ['a', 'b', 'c', 'd'],
+                userAgentPackageName: 'com.example.sawari',
+              )
+            else
+              TileLayer(
+                urlTemplate:
+                    'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+                subdomains: const ['0', '1', '2', '3'],
+                userAgentPackageName: 'com.example.sawari',
+              ),
+            if (_isRouteSelected && _routePoints.isNotEmpty)
+              PolylineLayer(
+                polylines: [
+                  Polyline(
+                    points: _routePoints,
+                    color: theme.colorScheme.primary,
+                    strokeWidth: 5.5,
+                  ),
+                ],
+              ),
+            MarkerLayer(
+              markers: [
+                if (_currentPosition != null && !_isRouteSelected)
+                  Marker(
+                    point: _currentPosition!,
+                    width: 36,
+                    height: 36,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withValues(alpha: 0.18),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1E88E5),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.blue.withValues(alpha: 0.4),
+                                blurRadius: 6,
+                                spreadRadius: 2,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_isRouteSelected && _pickupLatLng != null)
+                  Marker(
+                    point: _pickupLatLng!,
+                    width: 45,
+                    height: 55,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: const BoxDecoration(
+                            color: Colors.green,
+                            shape: BoxShape.circle,
+                            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
+                          ),
+                          child: const Icon(Icons.my_location, color: Colors.white, size: 16),
+                        ),
+                        Container(width: 2, height: 6, color: Colors.green),
+                      ],
+                    ),
+                  ),
+                if (_isRouteSelected && _destinationLatLng != null)
+                  Marker(
+                    point: _destinationLatLng!,
+                    width: 45,
+                    height: 55,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
+                          ),
+                          child: const Icon(Icons.location_on, color: Colors.white, size: 16),
+                        ),
+                        Container(width: 2, height: 6, color: Colors.red),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ],
         ),
@@ -68,7 +838,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                 backgroundColor: theme.scaffoldBackgroundColor,
                 elevation: 0,
                 mini: true,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 onPressed: () => Scaffold.of(context).openDrawer(),
                 child: Icon(Icons.menu, color: theme.colorScheme.primary),
               ),
@@ -81,48 +853,81 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
           top: topPadding + 12,
           left: 76,
           right: 68,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: theme.scaffoldBackgroundColor.withValues(alpha: isDark ? 0.95 : 1.0),
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+          child: GestureDetector(
+            onTap: () {
+              setState(() {
+                _isSearching = true;
+                _searchingForPickup = true;
+                _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
+                _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                _searchResults = [];
+              });
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _pickupFocusNode.requestFocus();
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor.withValues(
+                  alpha: isDark ? 0.95 : 1.0,
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: theme.colorScheme.primary, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Pickup point',
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.5,
-                              color: isDark ? Colors.grey[400] : const Color(0xFF64748B))),
-                      const SizedBox(height: 2),
-                      Text('Lahore, Pakistan',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: theme.colorScheme.onSurface),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                    ],
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
                   ),
-                ),
-                Icon(Icons.search, color: isDark ? Colors.grey[500] : const Color(0xFF94A3B8)),
-              ],
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: _isReverseGeocoding ? Colors.orange : theme.colorScheme.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Pickup point',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.5,
+                            color: isDark
+                                ? Colors.grey[400]
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isReverseGeocoding ? "Locating..." : _pickupAddress,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.search,
+                    color: isDark ? Colors.grey[500] : const Color(0xFF94A3B8),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -140,7 +945,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   color: Colors.black.withValues(alpha: 0.2),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
-                )
+                ),
               ],
             ),
             child: CircleAvatar(
@@ -151,7 +956,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   ? Text(
                       name.isNotEmpty ? name[0].toUpperCase() : 'P',
                       style: TextStyle(
-                          color: theme.colorScheme.primary, fontWeight: FontWeight.bold, fontSize: 16),
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     )
                   : null,
             ),
@@ -164,14 +972,16 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
           right: 16,
           child: Column(
             children: [
-
               Container(
                 decoration: BoxDecoration(
                   boxShadow: [
                     BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4))
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.3 : 0.08,
+                      ),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
                   ],
                 ),
                 child: FloatingActionButton(
@@ -179,11 +989,20 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   backgroundColor: theme.scaffoldBackgroundColor,
                   elevation: 0,
                   mini: true,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   onPressed: () {
-                    _mapController.move(_defaultPosition, _defaultZoom);
+                    if (_currentPosition != null) {
+                      _mapController.move(_currentPosition!, _defaultZoom);
+                    } else {
+                      _mapController.move(_defaultPosition, _defaultZoom);
+                    }
                   },
-                  child: Icon(Icons.my_location, color: theme.colorScheme.primary),
+                  child: Icon(
+                    Icons.my_location,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
               ),
             ],
@@ -191,40 +1010,380 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         ),
 
         // 6. Center Map Pin
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 60.0),
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
-                    boxShadow: [
-                      BoxShadow(
-                          color: theme.colorScheme.primary.withValues(alpha: 0.4),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4))
-                    ],
+        if (!_isRouteSelected)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(
+                bottom: 50.0,
+              ), // Offsets the marker so the bottom anchor dot aligns exactly with screen center
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Speech bubble card containing waving passenger icon
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(Icons.hail, color: Colors.white, size: 26),
                   ),
-                ),
+                  // Small stem/line pointing down
+                  Container(width: 2.5, height: 10, color: Colors.black),
+                  // Exact Anchor Coordinate Dot
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.4),
+                          blurRadius: 4,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-        ),
 
         // 7. Draggable Bottom Sheet
         _buildBottomSheet(isDark, theme),
+
+        // 8. Search Overlay
+        if (_isSearching) _buildSearchOverlay(isDark, theme, topPadding),
       ],
+    );
+  }
+
+  void _showBookingConfirmationDialog(BuildContext context, ThemeData theme, bool isDark) {
+    int bookingStage = 0;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setStateDialog) {
+            return Dialog(
+              backgroundColor: Colors.transparent,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: theme.scaffoldBackgroundColor,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (bookingStage == 0) ...[
+                      Text(
+                        'Confirm Your Ride',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.my_location, color: Colors.green, size: 18),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _pickupAddress,
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8.0),
+                              child: Divider(),
+                            ),
+                            Row(
+                              children: [
+                                const Icon(Icons.location_on, color: Colors.red, size: 18),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _destinationAddress,
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                _selectedVehicle == 'Rickshaw' 
+                                    ? Icons.electric_rickshaw 
+                                    : _selectedVehicle == 'Moto' 
+                                        ? Icons.two_wheeler 
+                                        : Icons.directions_car,
+                                color: theme.colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _selectedVehicle,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            'Rs. ${_calculateFare(_selectedVehicle).toStringAsFixed(0)}',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Estimated distance: ${_routeDistanceKm.toStringAsFixed(1)} km (${_routeDurationMin.toStringAsFixed(0)} mins)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Cancel'),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: theme.colorScheme.primary,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                              onPressed: () {
+                                setStateDialog(() {
+                                  bookingStage = 1;
+                                });
+                                Timer(const Duration(seconds: 4), () {
+                                  if (context.mounted) {
+                                    setStateDialog(() {
+                                      bookingStage = 2;
+                                    });
+                                  }
+                                });
+                              },
+                              child: const Text('Book Now', style: TextStyle(color: Colors.white)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ]
+                    else if (bookingStage == 1) ...[
+                      const SizedBox(height: 20),
+                      SizedBox(
+                        height: 100,
+                        width: 100,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const CircularProgressIndicator(strokeWidth: 3),
+                            Container(
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.search, color: theme.colorScheme.primary, size: 30),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      Text(
+                        'Finding a ride for you...',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Matching you with nearest $_selectedVehicle driver',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 20),
+                    ]
+                    else ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.check_circle, color: Colors.green, size: 48),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Ride Confirmed!',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Your driver is arriving in 4 mins',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Colors.green,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: theme.colorScheme.onSurface.withValues(alpha: 0.1)),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            const CircleAvatar(
+                              radius: 26,
+                              backgroundColor: Colors.blueAccent,
+                              child: Icon(Icons.person, color: Colors.white, size: 28),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Ahmed Ali',
+                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                  ),
+                                  Row(
+                                    children: [
+                                      const Icon(Icons.star, color: Colors.amber, size: 14),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '4.9 (120 rides)',
+                                        style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'LEJ-749',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'White Corolla',
+                                  style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: theme.colorScheme.primary,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _clearTrip();
+                          },
+                          child: const Text('Awesome!', style: TextStyle(color: Colors.white)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -242,9 +1401,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             boxShadow: [
               BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
-                  blurRadius: 24,
-                  offset: const Offset(0, -4))
+                color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
+                blurRadius: 24,
+                offset: const Offset(0, -4),
+              ),
             ],
           ),
           child: SingleChildScrollView(
@@ -260,8 +1420,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     width: 48,
                     height: 5,
                     decoration: BoxDecoration(
-                        color: isDark ? Colors.grey[700] : const Color(0xFFE2E8F0),
-                        borderRadius: BorderRadius.circular(10)),
+                      color: isDark
+                          ? Colors.grey[700]
+                          : const Color(0xFFE2E8F0),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
 
@@ -276,28 +1439,39 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           : const Color(0xFFEFF6FF),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                          color: isDark
-                              ? theme.colorScheme.primary.withValues(alpha: 0.3)
-                              : const Color(0xFFBFDBFE)),
+                        color: isDark
+                            ? theme.colorScheme.primary.withValues(alpha: 0.3)
+                            : const Color(0xFFBFDBFE),
+                      ),
                     ),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                              color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
-                              shape: BoxShape.circle),
-                          child: const Icon(Icons.toll, color: Color(0xFFD97706), size: 20),
+                            color: const Color(
+                              0xFFF59E0B,
+                            ).withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.toll,
+                            color: Color(0xFFD97706),
+                            size: 20,
+                          ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
                           child: Text(
                             'Toll roads aren\'t included in the fare. Please pay them separately.',
                             style: TextStyle(
-                                color: isDark ? Colors.white : const Color(0xFF1E3A8A),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                height: 1.4),
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF1E3A8A),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                            ),
                           ),
                         ),
                       ],
@@ -313,39 +1487,113 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      _buildVehicleOption('Ride', 'lib/assets/images/car.png', isSelected: false),
+                      _buildVehicleOption(
+                        'Ride',
+                        'lib/assets/images/car.png',
+                        isSelected: _selectedVehicle == 'Ride',
+                        onTap: () => setState(() => _selectedVehicle = 'Ride'),
+                      ),
                       const SizedBox(width: 12),
-                      _buildVehicleOption('Rickshaw', 'lib/assets/images/car.png',
-                          icon: Icons.electric_rickshaw, isSelected: false),
+                      _buildVehicleOption(
+                        'Rickshaw',
+                        'lib/assets/images/car.png',
+                        icon: Icons.electric_rickshaw,
+                        isSelected: _selectedVehicle == 'Rickshaw',
+                        onTap: () => setState(() => _selectedVehicle = 'Rickshaw'),
+                      ),
                       const SizedBox(width: 12),
-                      _buildVehicleOption('Moto', 'lib/assets/images/car.png',
-                          icon: Icons.two_wheeler, isSelected: false),
+                      _buildVehicleOption(
+                        'Moto',
+                        'lib/assets/images/car.png',
+                        icon: Icons.two_wheeler,
+                        isSelected: _selectedVehicle == 'Moto',
+                        onTap: () => setState(() => _selectedVehicle = 'Moto'),
+                      ),
                       const SizedBox(width: 12),
-                      _buildVehicleOption('City to City', 'lib/assets/images/car.png', isSelected: true),
+                      _buildVehicleOption(
+                        'City to City',
+                        'lib/assets/images/car.png',
+                        isSelected: _selectedVehicle == 'City to City',
+                        onTap: () => setState(() => _selectedVehicle = 'City to City'),
+                      ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 24),
 
-                // Search Destination Bar
+                // Active Trip Search Destination Bar
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                    decoration: BoxDecoration(
-                      color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.search, color: theme.colorScheme.primary, size: 22),
-                        const SizedBox(width: 12),
-                        Text('Where to & for how much?',
-                            style: TextStyle(
-                                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600)),
-                      ],
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _isSearching = true;
+                        _searchingForPickup = false;
+                        _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
+                        _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                        _searchResults = [];
+                      });
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        _destinationFocusNode.requestFocus();
+                      });
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 16,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.05)
+                            : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(16),
+                        border: _isRouteSelected ? Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.4), width: 1.5) : null,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _isRouteSelected ? Icons.directions : Icons.search,
+                            color: theme.colorScheme.primary,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (_isRouteSelected)
+                                  Text(
+                                    'TO',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ),
+                                Text(
+                                  _destinationAddress,
+                                  style: TextStyle(
+                                    color: _isRouteSelected 
+                                        ? theme.colorScheme.onSurface
+                                        : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_isRouteSelected)
+                            IconButton(
+                              icon: const Icon(Icons.close, size: 20),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: _clearTrip,
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -357,8 +1605,15 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildActionItem(Icons.schedule, 'Scheduled', subtitle: 'Day 6:00 PM'),
-                      _buildActionItem(Icons.add_location_alt_outlined, 'Add Stop'),
+                      _buildActionItem(
+                        Icons.schedule,
+                        'Scheduled',
+                        subtitle: 'Day 6:00 PM',
+                      ),
+                      _buildActionItem(
+                        Icons.add_location_alt_outlined,
+                        'Add Stop',
+                      ),
                       _buildActionItem(Icons.card_giftcard, 'Promotions'),
                       _buildActionItem(Icons.history, 'Ride History'),
                     ],
@@ -366,7 +1621,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                 ),
                 const SizedBox(height: 32),
 
-                // Promo Cards
+                // Promo Cards & Checkout
                 Container(
                   color: isDark ? const Color(0xFF0F172A) : Colors.white,
                   width: double.infinity,
@@ -376,11 +1631,29 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     children: [
                       Row(
                         children: [
-                          Expanded(child: _buildPromoCard(title: 'Share your ride', imagePath: 'lib/assets/images/share.png', height: 120)),
+                          Expanded(
+                            child: _buildPromoCard(
+                              title: 'Share your ride',
+                              imagePath: 'lib/assets/images/share.png',
+                              height: 120,
+                            ),
+                          ),
                           const SizedBox(width: 12),
-                          Expanded(child: _buildPromoCard(title: 'Request a car', imagePath: 'lib/assets/images/car.png', height: 120)),
+                          Expanded(
+                            child: _buildPromoCard(
+                              title: 'Request a car',
+                              imagePath: 'lib/assets/images/car.png',
+                              height: 120,
+                            ),
+                          ),
                           const SizedBox(width: 12),
-                          Expanded(child: _buildPromoCard(title: 'Send a parcel', imagePath: 'lib/assets/images/percel.png', height: 120)),
+                          Expanded(
+                            child: _buildPromoCard(
+                              title: 'Send a parcel',
+                              imagePath: 'lib/assets/images/percel.png',
+                              height: 120,
+                            ),
+                          ),
                         ],
                       ),
                       const SizedBox(height: 24),
@@ -390,15 +1663,41 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           Expanded(
                             flex: 3,
                             child: ElevatedButton(
-                              onPressed: () {},
+                              onPressed: _isRouteSelected
+                                  ? () {
+                                      _showBookingConfirmationDialog(context, theme, isDark);
+                                    }
+                                  : () {
+                                      setState(() {
+                                        _isSearching = true;
+                                        _searchingForPickup = false;
+                                        _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
+                                        _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                                        _searchResults = [];
+                                      });
+                                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                                        _destinationFocusNode.requestFocus();
+                                      });
+                                    },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: theme.colorScheme.primary,
-                                padding: const EdgeInsets.symmetric(vertical: 18),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 18,
+                                ),
                                 elevation: 2,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
                               ),
-                              child: const Text('Confirm & Go',
-                                  style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                              child: Text(
+                                _isRouteSelected ? 'Confirm & Go' : 'Enter Destination',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -410,19 +1709,38 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.credit_card,
-                                        size: 16, color: isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                                    Icon(
+                                      Icons.credit_card,
+                                      size: 16,
+                                      color: isDark
+                                          ? Colors.grey[400]
+                                          : const Color(0xFF64748B),
+                                    ),
                                     const SizedBox(width: 6),
                                     Flexible(
-                                      child: Text('Visa 4242',
-                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: theme.colorScheme.onSurface),
-                                          overflow: TextOverflow.ellipsis),
+                                      child: Text(
+                                        'Visa 4242',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
-                                Text('Rs. 500 - Rs. 700',
-                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.colorScheme.primary)),
+                                Text(
+                                  _isRouteSelected 
+                                      ? 'Rs. ${_calculateFare(_selectedVehicle).toStringAsFixed(0)}'
+                                      : 'No route',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -440,32 +1758,62 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     );
   }
 
-  Widget _buildVehicleOption(String title, String imagePath, {IconData? icon, required bool isSelected}) {
+  Widget _buildVehicleOption(
+    String title,
+    String imagePath, {
+    IconData? icon,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return Column(
-      children: [
-        Container(
-          width: 86,
-          height: 60,
-          decoration: BoxDecoration(
-            color: isSelected
-                ? theme.colorScheme.primary.withValues(alpha: 0.15)
-                : (isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC)),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: isSelected ? theme.colorScheme.primary : Colors.transparent, width: 2),
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          Container(
+            width: 86,
+            height: 60,
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? theme.colorScheme.primary.withValues(alpha: 0.15)
+                  : (isDark
+                        ? Colors.white.withValues(alpha: 0.05)
+                        : const Color(0xFFF8FAFC)),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isSelected
+                    ? theme.colorScheme.primary
+                    : Colors.transparent,
+                width: 2,
+              ),
+            ),
+            child: icon != null
+                ? Icon(
+                    icon,
+                    size: 28,
+                    color: isSelected
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurface,
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(8.0),
+                    child: Image.asset(imagePath, fit: BoxFit.contain),
+                  ),
           ),
-          child: icon != null
-              ? Icon(icon, size: 28, color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface)
-              : Padding(padding: const EdgeInsets.all(8.0), child: Image.asset(imagePath, fit: BoxFit.contain)),
-        ),
-        const SizedBox(height: 8),
-        Text(title,
+          const SizedBox(height: 8),
+          Text(
+            title,
             style: TextStyle(
-                color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                fontSize: 12)),
-      ],
+              color: isSelected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurface,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 12,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -478,46 +1826,81 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-                color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                shape: BoxShape.circle),
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : const Color(0xFFF1F5F9),
+              shape: BoxShape.circle,
+            ),
             child: Icon(icon, color: theme.colorScheme.primary, size: 24),
           ),
           const SizedBox(height: 8),
-          Text(title,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 11, color: theme.colorScheme.onSurface)),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 11,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
           if (subtitle != null)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(subtitle,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5))),
+              child: Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildPromoCard({required String title, required String imagePath, required double height}) {
+  Widget _buildPromoCard({
+    required String title,
+    required String imagePath,
+    required double height,
+  }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Container(
       height: height,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0)),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFE2E8F0),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: theme.colorScheme.onSurface)),
+          Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 12,
+              color: theme.colorScheme.onSurface,
+            ),
+          ),
           const Spacer(),
           Align(
             alignment: Alignment.bottomRight,
-            child: Image.asset(imagePath, height: height * 0.45, fit: BoxFit.contain),
+            child: Image.asset(
+              imagePath,
+              height: height * 0.45,
+              fit: BoxFit.contain,
+            ),
           ),
         ],
       ),
