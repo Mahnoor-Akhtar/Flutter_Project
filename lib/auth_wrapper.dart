@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'sawari_localization.dart';
 import 'passenger_dashboard.dart';
 import 'driver_dashboard.dart';
 import 'get_started.dart';
@@ -63,6 +64,15 @@ class AuthWrapper extends StatelessWidget {
 
               final userData =
                   firestoreSnapshot.data!.data() as Map<String, dynamic>;
+              
+              // Load the user's saved language preference dynamically
+              final String userLang = userData['language'] ?? 'English';
+              if (languageNotifier.value != userLang) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  languageNotifier.value = userLang;
+                });
+              }
+
               final role = userData['role'] ?? 'passenger';
 
               if (role == 'driver') {

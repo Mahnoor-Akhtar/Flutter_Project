@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'main.dart';
+import 'sawari_localization.dart';
 
 class PassengerHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -468,7 +469,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           },
                         ),
                         Text(
-                          'Plan your ride',
+                          tr('plan_ride'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -691,7 +692,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12.0),
           child: Text(
-            'POPULAR LOCATIONS',
+            tr('popular_locations').toUpperCase(),
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
@@ -757,8 +758,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     final photoUrl = widget.userData['photoUrl'] as String?;
     final name = widget.userData['name'] ?? 'Passenger';
 
-    return Stack(
-      children: [
+    return ValueListenableBuilder<String>(
+      valueListenable: languageNotifier,
+      builder: (context, currentLanguage, _) {
+        return Stack(
+          children: [
         // 1. Real Map using OpenStreetMap
         FlutterMap(
           mapController: _mapController,
@@ -986,7 +990,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Pickup point',
+                          tr('pickup_point'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
@@ -1158,6 +1162,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         if (_isSearching) _buildSearchOverlay(isDark, theme, topPadding),
       ],
     );
+      },
+    );
   }
 
   void _showBookingConfirmationDialog(
@@ -1193,7 +1199,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   children: [
                     if (bookingStage == 0) ...[
                       Text(
-                        'Confirm Your Ride',
+                        tr('confirm_ride'),
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
@@ -1298,7 +1304,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          'Estimated distance: ${_routeDistanceKm.toStringAsFixed(1)} km (${_routeDurationMin.toStringAsFixed(0)} mins)',
+                          '${tr('estimated_distance')}: ${_routeDistanceKm.toStringAsFixed(1)} km (${_routeDurationMin.toStringAsFixed(0)} mins)',
                           style: TextStyle(
                             fontSize: 12,
                             color: theme.colorScheme.onSurface.withValues(
@@ -1321,7 +1327,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 ),
                               ),
                               onPressed: () => Navigator.pop(context),
-                              child: const Text('Cancel'),
+                              child: Text(tr('cancel')),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -1369,10 +1375,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                       final userSnapshot = await transaction.get(userDocRef);
                                       if (userSnapshot.exists) {
                                         final data = userSnapshot.data() as Map<String, dynamic>;
-                                        final double currentBalance = (data['walletBalance'] ?? 0.0) is num 
+                                        final double currentBalance = data['walletBalance'] is num 
                                             ? (data['walletBalance'] as num).toDouble() 
                                             : 0.0;
-                                        final double currentSpend = (data['totalSpend'] ?? 0.0) is num 
+                                        final double currentSpend = data['totalSpend'] is num 
                                             ? (data['totalSpend'] as num).toDouble() 
                                             : 0.0;
                                         
@@ -1393,9 +1399,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   }
                                 });
                               },
-                              child: const Text(
-                                'Book Now',
-                                style: TextStyle(color: Colors.white),
+                              child: Text(
+                                tr('book_now'),
+                                style: const TextStyle(color: Colors.white),
                               ),
                             ),
                           ),
@@ -1430,7 +1436,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        'Finding a ride for you...',
+                        tr('finding_ride'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -1439,7 +1445,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Matching you with nearest $_selectedVehicle driver',
+                        tr('matching_driver'),
                         style: TextStyle(
                           fontSize: 13,
                           color: theme.colorScheme.onSurface.withValues(
@@ -1463,17 +1469,17 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      const Text(
-                        'Ride Confirmed!',
-                        style: TextStyle(
+                      Text(
+                        tr('ride_confirmed'),
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Your driver is arriving in 4 mins',
-                        style: TextStyle(
+                      Text(
+                        tr('driver_arriving'),
+                        style: const TextStyle(
                           fontSize: 14,
                           color: Colors.green,
                           fontWeight: FontWeight.bold,
@@ -1586,9 +1592,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             Navigator.pop(context);
                             _clearTrip();
                           },
-                          child: const Text(
-                            'Awesome!',
-                            style: TextStyle(color: Colors.white),
+                          child: Text(
+                            tr('awesome'),
+                            style: const TextStyle(color: Colors.white),
                           ),
                         ),
                       ),
@@ -1679,7 +1685,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         const SizedBox(width: 16),
                         Expanded(
                           child: Text(
-                            'Toll roads aren\'t included in the fare. Please pay them separately.',
+                            tr('toll_warning'),
                             style: TextStyle(
                               color: isDark
                                   ? Colors.white
@@ -1802,7 +1808,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                     ),
                                   ),
                                 Text(
-                                  _destinationAddress,
+                                  _destinationAddress == "Where to & for how much?"
+                                      ? tr('where_to')
+                                      : _destinationAddress,
                                   style: TextStyle(
                                     color: _isRouteSelected
                                         ? theme.colorScheme.onSurface
@@ -1839,15 +1847,15 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     children: [
                       _buildActionItem(
                         Icons.schedule,
-                        'Scheduled',
+                        tr('scheduled'),
                         subtitle: 'Day 6:00 PM',
                       ),
                       _buildActionItem(
                         Icons.add_location_alt_outlined,
-                        'Add Stop',
+                        tr('add_stop'),
                       ),
-                      _buildActionItem(Icons.card_giftcard, 'Promotions'),
-                      _buildActionItem(Icons.history, 'Ride History'),
+                      _buildActionItem(Icons.card_giftcard, tr('promotions')),
+                      _buildActionItem(Icons.history, tr('ride_history')),
                     ],
                   ),
                 ),
@@ -1936,8 +1944,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                               ),
                               child: Text(
                                 _isRouteSelected
-                                    ? 'Confirm & Go'
-                                    : 'Enter Destination',
+                                    ? tr('confirm_go')
+                                    : tr('enter_destination'),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 16,

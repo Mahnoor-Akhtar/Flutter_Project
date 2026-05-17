@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'sawari_localization.dart';
 import 'main.dart';
 import 'passenger_home_tab.dart';
 import 'passenger_orders_tab.dart';
@@ -51,98 +52,103 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Scaffold(
-      drawer: _buildDrawer(),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: [
-          _getPage(0),
-          _getPage(1),
-          _getPage(2),
-          _getPage(3),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: theme.scaffoldBackgroundColor,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.05),
-              blurRadius: 15,
-              offset: const Offset(0, -4),
-            ),
-          ],
-        ),
-        child: BottomNavigationBar(
-          currentIndex: _currentIndex,
-          onTap: (index) {
-            setState(() {
-              _currentIndex = index;
-            });
-          },
-          type: BottomNavigationBarType.fixed,
-          backgroundColor: theme.scaffoldBackgroundColor,
-          selectedItemColor: theme.colorScheme.primary,
-          unselectedItemColor: isDark
-              ? Colors.grey[500]
-              : const Color(0xFF94A3B8),
-          elevation: 0,
-          selectedLabelStyle: const TextStyle(
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
+    return ValueListenableBuilder<String>(
+      valueListenable: languageNotifier,
+      builder: (context, currentLanguage, _) {
+        return Scaffold(
+          drawer: _buildDrawer(),
+          body: IndexedStack(
+            index: _currentIndex,
+            children: [
+              _getPage(0),
+              _getPage(1),
+              _getPage(2),
+              _getPage(3),
+            ],
           ),
-          unselectedLabelStyle: const TextStyle(
-            fontWeight: FontWeight.w500,
-            fontSize: 12,
+          bottomNavigationBar: Container(
+            decoration: BoxDecoration(
+              color: theme.scaffoldBackgroundColor,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.05),
+                  blurRadius: 15,
+                  offset: const Offset(0, -4),
+                ),
+              ],
+            ),
+            child: BottomNavigationBar(
+              currentIndex: _currentIndex,
+              onTap: (index) {
+                setState(() {
+                  _currentIndex = index;
+                });
+              },
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: theme.scaffoldBackgroundColor,
+              selectedItemColor: theme.colorScheme.primary,
+              unselectedItemColor: isDark
+                  ? Colors.grey[500]
+                  : const Color(0xFF94A3B8),
+              elevation: 0,
+              selectedLabelStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+              unselectedLabelStyle: const TextStyle(
+                fontWeight: FontWeight.w500,
+                fontSize: 12,
+              ),
+              items: [
+                BottomNavigationBarItem(
+                  icon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.route_outlined),
+                  ),
+                  activeIcon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.route),
+                  ),
+                  label: tr('home'),
+                ),
+                BottomNavigationBarItem(
+                  icon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.receipt_long_outlined),
+                  ),
+                  activeIcon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.receipt_long),
+                  ),
+                  label: tr('history'),
+                ),
+                BottomNavigationBarItem(
+                  icon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.account_balance_wallet_outlined),
+                  ),
+                  activeIcon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.account_balance_wallet),
+                  ),
+                  label: tr('wallet'),
+                ),
+                BottomNavigationBarItem(
+                  icon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.person_outline),
+                  ),
+                  activeIcon: const Padding(
+                    padding: EdgeInsets.only(bottom: 4.0),
+                    child: Icon(Icons.person),
+                  ),
+                  label: tr('profile'),
+                ),
+              ],
+            ),
           ),
-          items: const [
-            BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.route_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.route),
-              ),
-              label: 'Ride',
-            ),
-            BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.receipt_long_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.receipt_long),
-              ),
-              label: 'My orders',
-            ),
-            BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.account_balance_wallet_outlined),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.account_balance_wallet),
-              ),
-              label: 'Wallet',
-            ),
-            BottomNavigationBarItem(
-              icon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.person_outline),
-              ),
-              activeIcon: Padding(
-                padding: EdgeInsets.only(bottom: 4.0),
-                child: Icon(Icons.person),
-              ),
-              label: 'Profile',
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -165,6 +171,13 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                 Map<String, dynamic> data = widget.userData;
                 if (snapshot.hasData && snapshot.data!.exists) {
                   data = snapshot.data!.data() as Map<String, dynamic>;
+                  if (data['language'] != null) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (languageNotifier.value != data['language']) {
+                        languageNotifier.value = data['language'];
+                      }
+                    });
+                  }
                 }
 
                 final name = data['name'] ?? 'Passenger';
@@ -252,7 +265,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                 children: [
                   _buildDrawerItem(
                     Icons.directions_car_outlined,
-                    'City',
+                    tr('home'),
                     onTap: () {
                       Navigator.pop(context);
                       setState(() => _currentIndex = 0);
@@ -260,7 +273,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   ),
                   _buildDrawerItem(
                     Icons.access_time,
-                    'Request history',
+                    tr('history'),
                     onTap: () {
                       Navigator.pop(context);
                       setState(() => _currentIndex = 1);
@@ -284,7 +297,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   const SizedBox(height: 8),
                   _buildDrawerItem(
                     Icons.notifications_none,
-                    'Notifications',
+                    tr('notifications'),
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.push(
@@ -308,7 +321,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   ),
                   _buildDrawerItem(
                     Icons.settings_outlined,
-                    'Settings',
+                    tr('account_settings'),
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.push(
@@ -321,7 +334,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   ),
                   _buildDrawerItem(
                     Icons.info_outline,
-                    'Help',
+                    tr('about_sawari'),
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.push(
@@ -335,7 +348,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   ),
                   _buildDrawerItem(
                     Icons.chat_bubble_outline,
-                    'Support',
+                    tr('support_legal'),
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.push(
@@ -350,7 +363,7 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                 ],
               ),
             ),
-
+ 
             // Log Out Button
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -369,9 +382,9 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                   color: Colors.redAccent,
                   size: 20,
                 ),
-                label: const Text(
-                  'Log Out',
-                  style: TextStyle(
+                label: Text(
+                  tr('log_out'),
+                  style: const TextStyle(
                     color: Colors.redAccent,
                     fontWeight: FontWeight.w700,
                   ),

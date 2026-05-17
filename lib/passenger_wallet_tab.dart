@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'sawari_localization.dart';
 
 class PassengerWalletTab extends StatelessWidget {
   final Map<String, dynamic> userData;
@@ -10,17 +11,20 @@ class PassengerWalletTab extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: Text(
-          'My Wallet',
-          style: TextStyle(
-            color: theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.5,
-          ),
-        ),
+    return ValueListenableBuilder<String>(
+      valueListenable: languageNotifier,
+      builder: (context, currentLang, _) {
+        return Scaffold(
+          backgroundColor: theme.scaffoldBackgroundColor,
+          appBar: AppBar(
+            title: Text(
+              tr('wallet'),
+              style: TextStyle(
+                color: theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         centerTitle: true,
@@ -54,13 +58,13 @@ class PassengerWalletTab extends StatelessWidget {
           }
 
           final userDataMap = userSnapshot.data?.data() as Map<String, dynamic>? ?? {};
-          final double walletBalance = (userDataMap['walletBalance'] ?? 0.0) is num 
+          final double walletBalance = userDataMap['walletBalance'] is num 
               ? (userDataMap['walletBalance'] as num).toDouble() 
               : 0.0;
-          final double totalSpend = (userDataMap['totalSpend'] ?? 0.0) is num 
+          final double totalSpend = userDataMap['totalSpend'] is num 
               ? (userDataMap['totalSpend'] as num).toDouble() 
               : 0.0;
-          final double totalIncome = (userDataMap['totalIncome'] ?? 0.0) is num 
+          final double totalIncome = userDataMap['totalIncome'] is num 
               ? (userDataMap['totalIncome'] as num).toDouble() 
               : 0.0;
 
@@ -98,7 +102,7 @@ class PassengerWalletTab extends StatelessWidget {
                     const SizedBox(height: 36),
 
                     // Quick Actions Hub
-                    _buildSectionHeader(context, 'Quick Actions'),
+                    _buildSectionHeader(context, tr('quick_actions')),
                     const SizedBox(height: 20),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -106,19 +110,19 @@ class PassengerWalletTab extends StatelessWidget {
                         _buildActionChip(
                           context,
                           Icons.add_rounded,
-                          'Top Up',
+                          tr('top_up'),
                           const Color(0xFF6366F1),
                         ),
                         _buildActionChip(
                           context,
                           Icons.swap_horiz_rounded,
-                          'Transfer',
+                          tr('transfer'),
                           const Color(0xFFF59E0B),
                         ),
                         _buildActionChip(
                           context,
                           Icons.history_rounded,
-                          'History',
+                          tr('history'),
                           const Color(0xFF10B981),
                         ),
                         _buildActionChip(
@@ -268,6 +272,8 @@ class PassengerWalletTab extends StatelessWidget {
         }
       ),
     );
+      },
+    );
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
@@ -341,7 +347,7 @@ class PassengerWalletTab extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Current Balance',
+                            tr('wallet_balance'),
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.8),
                               fontSize: 14,
@@ -378,13 +384,13 @@ class PassengerWalletTab extends StatelessWidget {
                   Row(
                     children: [
                       _buildBalanceInfo(
-                        'Income',
+                        tr('total_income'),
                         '+Rs. ${income.toStringAsFixed(0)}',
                         Icons.arrow_upward,
                       ),
                       const SizedBox(width: 48),
                       _buildBalanceInfo(
-                        'Spend',
+                        tr('total_spend'),
                         '-Rs. ${spend.toStringAsFixed(0)}',
                         Icons.arrow_downward,
                       ),
