@@ -27,13 +27,13 @@ class _DriverDashboardState extends State<DriverDashboard> {
     if (_pages[index] == null) {
       switch (index) {
         case 0:
-          _pages[index] = const DriverHomeTab();
+          _pages[index] = DriverHomeTab(userData: widget.userData);
           break;
         case 1:
-          _pages[index] = const DriverEarningsTab();
+          _pages[index] = DriverEarningsTab(userData: widget.userData);
           break;
         case 2:
-          _pages[index] = const DriverHistoryTab();
+          _pages[index] = DriverHistoryTab(userData: widget.userData);
           break;
         case 3:
           _pages[index] = DriverProfileTab(userData: widget.userData);
@@ -71,29 +71,61 @@ class _DriverDashboardState extends State<DriverDashboard> {
           type: BottomNavigationBarType.fixed,
           backgroundColor: theme.scaffoldBackgroundColor,
           selectedItemColor: theme.colorScheme.primary,
-          unselectedItemColor: isDark ? Colors.grey[500] : const Color(0xFF94A3B8),
+          unselectedItemColor: isDark
+              ? Colors.grey[500]
+              : const Color(0xFF94A3B8),
           elevation: 0,
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 12),
+          selectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
+            fontSize: 12,
+          ),
           items: const [
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.drive_eta_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.drive_eta)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.drive_eta_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.drive_eta),
+              ),
               label: 'Drive',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.account_balance_wallet_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.account_balance_wallet)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.account_balance_wallet_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.account_balance_wallet),
+              ),
               label: 'Earnings',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.list_alt_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.list_alt)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.list_alt_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.list_alt),
+              ),
               label: 'History',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person_outline)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.person_outline),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.person),
+              ),
               label: 'Account',
             ),
           ],
@@ -125,7 +157,9 @@ class _DriverDashboardState extends State<DriverDashboard> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                          color: theme.colorScheme.primary.withValues(alpha: 0.2), width: 2),
+                        color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                        width: 2,
+                      ),
                     ),
                     child: CircleAvatar(
                       backgroundImage: photoUrl != null && photoUrl.isNotEmpty
@@ -152,19 +186,33 @@ class _DriverDashboardState extends State<DriverDashboard> {
                         ),
                         const SizedBox(height: 4),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFD4AF37).withValues(alpha: 0.15),
+                            color: const Color(
+                              0xFFD4AF37,
+                            ).withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.star, size: 14, color: Color(0xFFD4AF37)),
+                              Icon(
+                                Icons.star,
+                                size: 14,
+                                color: Color(0xFFD4AF37),
+                              ),
                               SizedBox(width: 4),
-                              Text('Pro Driver',
-                                  style: TextStyle(
-                                      color: Color(0xFFD4AF37), fontSize: 12, fontWeight: FontWeight.bold)),
+                              Text(
+                                'Pro Driver',
+                                style: TextStyle(
+                                  color: Color(0xFFD4AF37),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -175,7 +223,11 @@ class _DriverDashboardState extends State<DriverDashboard> {
               ),
             ),
 
-            Divider(color: isDark ? Colors.grey[800] : Colors.grey[200], thickness: 1, height: 1),
+            Divider(
+              color: isDark ? Colors.grey[800] : Colors.grey[200],
+              thickness: 1,
+              height: 1,
+            ),
             const SizedBox(height: 8),
 
             Expanded(
@@ -183,27 +235,51 @@ class _DriverDashboardState extends State<DriverDashboard> {
                 padding: EdgeInsets.zero,
                 physics: const BouncingScrollPhysics(),
                 children: [
-                  _buildDrawerItem(Icons.dashboard_outlined, 'Dashboard',
-                      isSelected: true, onTap: () => Navigator.pop(context)),
-                  _buildDrawerItem(Icons.directions_car_outlined, 'Vehicle Details'),
+                  _buildDrawerItem(
+                    Icons.dashboard_outlined,
+                    'Dashboard',
+                    isSelected: true,
+                    onTap: () => Navigator.pop(context),
+                  ),
+                  _buildDrawerItem(
+                    Icons.directions_car_outlined,
+                    'Vehicle Details',
+                  ),
                   _buildDrawerItem(Icons.description_outlined, 'Documents'),
                   _buildDrawerItem(Icons.public, 'City to City Requests'),
                   const SizedBox(height: 8),
                   Divider(
-                      color: isDark ? Colors.grey[800] : Colors.grey[200], indent: 24, endIndent: 24),
+                    color: isDark ? Colors.grey[800] : Colors.grey[200],
+                    indent: 24,
+                    endIndent: 24,
+                  ),
                   const SizedBox(height: 8),
-                  _buildDrawerItem(Icons.notifications_none, 'Notifications',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context,
-                            MaterialPageRoute(builder: (_) => const NotificationsScreen()));
-                      }),
-                  _buildDrawerItem(Icons.settings_outlined, 'Settings',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(
-                            context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
-                      }),
+                  _buildDrawerItem(
+                    Icons.notifications_none,
+                    'Notifications',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.settings_outlined,
+                    'Settings',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SettingsScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -216,25 +292,41 @@ class _DriverDashboardState extends State<DriverDashboard> {
                   Navigator.pop(context);
                   Navigator.pushAndRemoveUntil(
                     context,
-                    MaterialPageRoute(builder: (_) => PassengerDashboard(userData: widget.userData)),
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          PassengerDashboard(userData: widget.userData),
+                    ),
                     (route) => false,
                   );
                 },
                 icon: Icon(Icons.swap_horiz, color: theme.colorScheme.primary),
-                label: Text('Switch to Passenger',
-                    style: TextStyle(
-                        color: theme.colorScheme.primary, fontSize: 15, fontWeight: FontWeight.bold)),
+                label: Text(
+                  'Switch to Passenger',
+                  style: TextStyle(
+                    color: theme.colorScheme.primary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 50),
-                  side: BorderSide(color: theme.colorScheme.primary.withValues(alpha: 0.5), width: 1.5),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  side: BorderSide(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.5),
+                    width: 1.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             ),
 
             // Log Out Button
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8).copyWith(bottom: 20),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 8,
+              ).copyWith(bottom: 20),
               child: OutlinedButton.icon(
                 onPressed: () async {
                   Navigator.pop(context);
@@ -242,18 +334,33 @@ class _DriverDashboardState extends State<DriverDashboard> {
                   if (context.mounted) {
                     Navigator.pushAndRemoveUntil(
                       context,
-                      MaterialPageRoute(builder: (_) => const GetStartedScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const GetStartedScreen(),
+                      ),
                       (route) => false,
                     );
                   }
                 },
-                icon: const Icon(Icons.logout, color: Colors.redAccent, size: 20),
-                label: const Text('Go Offline & Log Out',
-                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                icon: const Icon(
+                  Icons.logout,
+                  color: Colors.redAccent,
+                  size: 20,
+                ),
+                label: const Text(
+                  'Go Offline & Log Out',
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 50),
-                  side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.4)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  side: BorderSide(
+                    color: Colors.redAccent.withValues(alpha: 0.4),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             ),
@@ -263,8 +370,12 @@ class _DriverDashboardState extends State<DriverDashboard> {
     );
   }
 
-  Widget _buildDrawerItem(IconData icon, String title,
-      {bool isSelected = false, VoidCallback? onTap}) {
+  Widget _buildDrawerItem(
+    IconData icon,
+    String title, {
+    bool isSelected = false,
+    VoidCallback? onTap,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -272,15 +383,23 @@ class _DriverDashboardState extends State<DriverDashboard> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         selected: isSelected,
         selectedTileColor: theme.colorScheme.primary.withValues(alpha: 0.1),
-        leading: Icon(icon,
-            color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
-            size: 26),
-        title: Text(title,
-            style: TextStyle(
-              color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-              fontSize: 16,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            )),
+        leading: Icon(
+          icon,
+          color: isSelected
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurfaceVariant,
+          size: 26,
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: isSelected
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurface,
+            fontSize: 16,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
         onTap: onTap ?? () {},
       ),
     );

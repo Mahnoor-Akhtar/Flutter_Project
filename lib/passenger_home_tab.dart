@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
@@ -37,7 +38,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
   List<dynamic> _searchResults = [];
 
   final TextEditingController _pickupSearchController = TextEditingController();
-  final TextEditingController _destinationSearchController = TextEditingController();
+  final TextEditingController _destinationSearchController =
+      TextEditingController();
   final FocusNode _pickupFocusNode = FocusNode();
   final FocusNode _destinationFocusNode = FocusNode();
 
@@ -116,27 +118,38 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
   // --- Map & Search APIs implementation ---
 
   Future<void> _reverseGeocode(LatLng point) async {
-    if (_isRouteSelected) return; // Don't reverse geocode if route is already locked!
+    if (_isRouteSelected)
+      return; // Don't reverse geocode if route is already locked!
     setState(() {
       _isReverseGeocoding = true;
     });
     try {
       final client = HttpClient();
-      final url = 'https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.latitude}&lon=${point.longitude}&addressdetails=1';
+      final url =
+          'https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.latitude}&lon=${point.longitude}&addressdetails=1';
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'SawariApp/1.0 (noorl@desktop.sawari)');
       final response = await request.close();
-      
+
       if (response.statusCode == 200) {
         final responseBody = await response.transform(utf8.decoder).join();
         final data = json.decode(responseBody);
-        
+
         String displayName = data['display_name'] ?? 'Selected Location';
         final address = data['address'];
         String simplified = '';
         if (address != null) {
-          final road = address['road'] ?? address['suburb'] ?? address['neighbourhood'] ?? address['village'] ?? address['hamlet'];
-          final city = address['city'] ?? address['town'] ?? address['suburb'] ?? address['county'];
+          final road =
+              address['road'] ??
+              address['suburb'] ??
+              address['neighbourhood'] ??
+              address['village'] ??
+              address['hamlet'];
+          final city =
+              address['city'] ??
+              address['town'] ??
+              address['suburb'] ??
+              address['county'];
           if (road != null && city != null) {
             simplified = '$road, $city';
           } else if (road != null) {
@@ -149,7 +162,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         } else {
           simplified = displayName.split(',').take(2).join(',');
         }
-        
+
         if (mounted) {
           setState(() {
             _pickupAddress = simplified;
@@ -190,25 +203,26 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
       });
       return;
     }
-    
+
     setState(() {
       _isLoadingSearchResults = true;
     });
-    
+
     try {
       final client = HttpClient();
       final encodedQuery = Uri.encodeComponent(query);
       // OSM Nominatim autocomplete API. Focus in Pakistan context by default
-      final url = 'https://nominatim.openstreetmap.org/search?format=json&q=$encodedQuery&addressdetails=1&limit=6&countrycodes=pk';
-      
+      final url =
+          'https://nominatim.openstreetmap.org/search?format=json&q=$encodedQuery&addressdetails=1&limit=6&countrycodes=pk';
+
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'SawariApp/1.0 (noorl@desktop.sawari)');
       final response = await request.close();
-      
+
       if (response.statusCode == 200) {
         final responseBody = await response.transform(utf8.decoder).join();
         final data = json.decode(responseBody);
-        
+
         if (mounted) {
           setState(() {
             _searchResults = data as List? ?? [];
@@ -241,31 +255,33 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
 
   Future<void> _calculateRoute() async {
     if (_pickupLatLng == null || _destinationLatLng == null) return;
-    
+
     try {
       final client = HttpClient();
-      final url = 'http://router.project-osrm.org/route/v1/driving/'
+      final url =
+          'http://router.project-osrm.org/route/v1/driving/'
           '${_pickupLatLng!.longitude},${_pickupLatLng!.latitude};'
           '${_destinationLatLng!.longitude},${_destinationLatLng!.latitude}'
           '?overview=full&geometries=geojson';
-      
+
       final request = await client.getUrl(Uri.parse(url));
       request.headers.set('User-Agent', 'SawariApp/1.0');
       final response = await request.close();
-      
+
       if (response.statusCode == 200) {
         final responseBody = await response.transform(utf8.decoder).join();
         final data = json.decode(responseBody);
-        
+
         final routes = data['routes'] as List?;
         if (routes != null && routes.isNotEmpty) {
           final route = routes[0];
           final distanceMeters = (route['distance'] as num?)?.toDouble() ?? 0.0;
-          final durationSeconds = (route['duration'] as num?)?.toDouble() ?? 0.0;
-          
+          final durationSeconds =
+              (route['duration'] as num?)?.toDouble() ?? 0.0;
+
           final geometry = route['geometry'];
           final coordinates = geometry['coordinates'] as List?;
-          
+
           List<LatLng> points = [];
           if (coordinates != null) {
             for (var coord in coordinates) {
@@ -274,7 +290,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
               points.add(LatLng(lat, lon));
             }
           }
-          
+
           if (mounted) {
             setState(() {
               _routePoints = points;
@@ -282,7 +298,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
               _routeDurationMin = durationSeconds / 60.0;
               _isRouteSelected = true;
             });
-            
+
             _fitMapBounds();
           }
         }
@@ -294,18 +310,26 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
 
   void _fitMapBounds() {
     if (_pickupLatLng == null || _destinationLatLng == null) return;
-    
-    final bounds = LatLngBounds.fromPoints([_pickupLatLng!, _destinationLatLng!]);
+
+    final bounds = LatLngBounds.fromPoints([
+      _pickupLatLng!,
+      _destinationLatLng!,
+    ]);
     try {
       _mapController.fitCamera(
         CameraFit.bounds(
           bounds: bounds,
-          padding: const EdgeInsets.symmetric(horizontal: 50.0, vertical: 120.0),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 50.0,
+            vertical: 120.0,
+          ),
         ),
       );
     } catch (e) {
-      final centerLat = (_pickupLatLng!.latitude + _destinationLatLng!.latitude) / 2;
-      final centerLng = (_pickupLatLng!.longitude + _destinationLatLng!.longitude) / 2;
+      final centerLat =
+          (_pickupLatLng!.latitude + _destinationLatLng!.latitude) / 2;
+      final centerLng =
+          (_pickupLatLng!.longitude + _destinationLatLng!.longitude) / 2;
       _mapController.move(LatLng(centerLat, centerLng), 12.0);
     }
   }
@@ -349,19 +373,28 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     final latStr = result['lat'] as String?;
     final lonStr = result['lon'] as String?;
     if (latStr == null || lonStr == null) return;
-    
+
     final lat = double.tryParse(latStr);
     final lon = double.tryParse(lonStr);
     if (lat == null || lon == null) return;
-    
+
     final point = LatLng(lat, lon);
-    
+
     String displayName = result['display_name'] ?? 'Selected Location';
     final address = result['address'];
     String simplified = '';
     if (address != null) {
-      final road = address['road'] ?? address['suburb'] ?? address['neighbourhood'] ?? address['village'] ?? address['hamlet'];
-      final city = address['city'] ?? address['town'] ?? address['suburb'] ?? address['county'];
+      final road =
+          address['road'] ??
+          address['suburb'] ??
+          address['neighbourhood'] ??
+          address['village'] ??
+          address['hamlet'];
+      final city =
+          address['city'] ??
+          address['town'] ??
+          address['suburb'] ??
+          address['county'];
       if (road != null && city != null) {
         simplified = '$road, $city';
       } else if (road != null) {
@@ -374,7 +407,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     } else {
       simplified = displayName.split(',').take(2).join(',');
     }
-    
+
     setState(() {
       if (_searchingForPickup) {
         _pickupAddress = simplified;
@@ -393,7 +426,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
         _isSearching = false;
         _searchResults = [];
         _isLoadingSearchResults = false;
-        
+
         _mapController.move(point, _defaultZoom);
         _calculateRoute();
       }
@@ -424,7 +457,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     Row(
                       children: [
                         IconButton(
-                          icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface),
+                          icon: Icon(
+                            Icons.arrow_back,
+                            color: theme.colorScheme.onSurface,
+                          ),
                           onPressed: () {
                             setState(() {
                               _isSearching = false;
@@ -467,13 +503,19 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             decoration: InputDecoration(
                               hintText: 'Search pickup location',
                               filled: true,
-                              fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              fillColor: isDark
+                                  ? Colors.white.withValues(alpha: 0.05)
+                                  : const Color(0xFFF1F5F9),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
                                 borderSide: BorderSide.none,
                               ),
-                              suffixIcon: _pickupSearchController.text.isNotEmpty
+                              suffixIcon:
+                                  _pickupSearchController.text.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(Icons.clear, size: 18),
                                       onPressed: () {
@@ -513,13 +555,19 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             decoration: InputDecoration(
                               hintText: 'Where to?',
                               filled: true,
-                              fillColor: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              fillColor: isDark
+                                  ? Colors.white.withValues(alpha: 0.05)
+                                  : const Color(0xFFF1F5F9),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(10),
                                 borderSide: BorderSide.none,
                               ),
-                              suffixIcon: _destinationSearchController.text.isNotEmpty
+                              suffixIcon:
+                                  _destinationSearchController.text.isNotEmpty
                                   ? IconButton(
                                       icon: const Icon(Icons.clear, size: 18),
                                       onPressed: () {
@@ -536,46 +584,56 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   ],
                 ),
               ),
-              if (_isLoadingSearchResults)
-                const LinearProgressIndicator(),
+              if (_isLoadingSearchResults) const LinearProgressIndicator(),
               Expanded(
                 child: _isLoadingSearchResults && _searchResults.isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : _searchResults.isNotEmpty
-                        ? ListView.separated(
-                            padding: const EdgeInsets.all(16),
-                            itemCount: _searchResults.length,
-                            separatorBuilder: (context, index) => const Divider(),
-                            itemBuilder: (context, index) {
-                              final result = _searchResults[index];
-                              final displayName = result['display_name'] as String? ?? '';
-                              final nameList = displayName.split(',');
-                              final primaryName = nameList.first;
-                              final secondaryName = nameList.skip(1).join(',').trim();
+                    ? ListView.separated(
+                        padding: const EdgeInsets.all(16),
+                        itemCount: _searchResults.length,
+                        separatorBuilder: (context, index) => const Divider(),
+                        itemBuilder: (context, index) {
+                          final result = _searchResults[index];
+                          final displayName =
+                              result['display_name'] as String? ?? '';
+                          final nameList = displayName.split(',');
+                          final primaryName = nameList.first;
+                          final secondaryName = nameList
+                              .skip(1)
+                              .join(',')
+                              .trim();
 
-                              return ListTile(
-                                leading: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(Icons.location_on, color: theme.colorScheme.primary),
+                          return ListTile(
+                            leading: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.primary.withValues(
+                                  alpha: 0.1,
                                 ),
-                                title: Text(
-                                  primaryName,
-                                  style: const TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                subtitle: Text(
-                                  secondaryName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onTap: () => _selectSearchResult(result),
-                              );
-                            },
-                          )
-                        : _buildDefaultSuggestions(isDark, theme),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.location_on,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                            title: Text(
+                              primaryName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Text(
+                              secondaryName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onTap: () => _selectSearchResult(result),
+                          );
+                        },
+                      )
+                    : _buildDefaultSuggestions(isDark, theme),
               ),
             ],
           ),
@@ -588,7 +646,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     final popularLocations = [
       {
         'name': 'Use Current Location',
-        'sub': _currentPosition != null ? 'Use your GPS coordinates' : 'GPS not available',
+        'sub': _currentPosition != null
+            ? 'Use your GPS coordinates'
+            : 'GPS not available',
         'lat': _currentPosition?.latitude.toString(),
         'lon': _currentPosition?.longitude.toString(),
         'isCurrent': true,
@@ -675,10 +735,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     'display_name': '$name, $sub',
                     'lat': loc['lat'],
                     'lon': loc['lon'],
-                    'address': {
-                      'road': name,
-                      'city': 'Lahore',
-                    }
+                    'address': {'road': name, 'city': 'Lahore'},
                   };
                   _selectSearchResult(result);
                 },
@@ -715,20 +772,25 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
             },
           ),
           children: [
-            if (isDark)
-              TileLayer(
-                urlTemplate:
-                    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                subdomains: const ['a', 'b', 'c', 'd'],
-                userAgentPackageName: 'com.example.sawari',
-              )
-            else
-              TileLayer(
-                urlTemplate:
-                    'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-                subdomains: const ['0', '1', '2', '3'],
-                userAgentPackageName: 'com.example.sawari',
-              ),
+            TileLayer(
+              urlTemplate:
+                  'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+              subdomains: const ['0', '1', '2', '3'],
+              userAgentPackageName: 'com.example.sawari',
+              tilesContainerBuilder: isDark
+                  ? (context, tilesContainer) {
+                      return ColorFiltered(
+                        colorFilter: const ColorFilter.matrix(<double>[
+                          -0.90, 0, 0, 0, 230,
+                          0, -0.90, 0, 0, 230,
+                          0, 0, -0.90, 0, 230,
+                          0, 0, 0, 1, 0,
+                        ]),
+                        child: tilesContainer,
+                      );
+                    }
+                  : null,
+            ),
             if (_isRouteSelected && _routePoints.isNotEmpty)
               PolylineLayer(
                 polylines: [
@@ -784,9 +846,19 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           decoration: const BoxDecoration(
                             color: Colors.green,
                             shape: BoxShape.circle,
-                            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 4,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.my_location, color: Colors.white, size: 16),
+                          child: const Icon(
+                            Icons.my_location,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ),
                         Container(width: 2, height: 6, color: Colors.green),
                       ],
@@ -805,9 +877,19 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           decoration: const BoxDecoration(
                             color: Colors.red,
                             shape: BoxShape.circle,
-                            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 4, offset: Offset(0, 2))],
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black26,
+                                blurRadius: 4,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.location_on, color: Colors.white, size: 16),
+                          child: const Icon(
+                            Icons.location_on,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ),
                         Container(width: 2, height: 6, color: Colors.red),
                       ],
@@ -858,8 +940,12 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
               setState(() {
                 _isSearching = true;
                 _searchingForPickup = true;
-                _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
-                _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                _pickupSearchController.text =
+                    _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
+                _destinationSearchController.text =
+                    _destinationAddress == "Where to & for how much?"
+                    ? ""
+                    : _destinationAddress;
                 _searchResults = [];
               });
               WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -887,7 +973,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: _isReverseGeocoding ? Colors.orange : theme.colorScheme.primary,
+                      color: _isReverseGeocoding
+                          ? Colors.orange
+                          : theme.colorScheme.primary,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -1033,7 +1121,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.hail, color: Colors.white, size: 26),
+                    child: const Icon(
+                      Icons.hail,
+                      color: Colors.white,
+                      size: 26,
+                    ),
                   ),
                   // Small stem/line pointing down
                   Container(width: 2.5, height: 10, color: Colors.black),
@@ -1068,7 +1160,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     );
   }
 
-  void _showBookingConfirmationDialog(BuildContext context, ThemeData theme, bool isDark) {
+  void _showBookingConfirmationDialog(
+    BuildContext context,
+    ThemeData theme,
+    bool isDark,
+  ) {
     int bookingStage = 0;
     showDialog(
       context: context,
@@ -1108,19 +1204,28 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.05)
+                              : const Color(0xFFF1F5F9),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Column(
                           children: [
                             Row(
                               children: [
-                                const Icon(Icons.my_location, color: Colors.green, size: 18),
+                                const Icon(
+                                  Icons.my_location,
+                                  color: Colors.green,
+                                  size: 18,
+                                ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     _pickupAddress,
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1133,12 +1238,19 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             ),
                             Row(
                               children: [
-                                const Icon(Icons.location_on, color: Colors.red, size: 18),
+                                const Icon(
+                                  Icons.location_on,
+                                  color: Colors.red,
+                                  size: 18,
+                                ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
                                     _destinationAddress,
-                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -1155,17 +1267,20 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           Row(
                             children: [
                               Icon(
-                                _selectedVehicle == 'Rickshaw' 
-                                    ? Icons.electric_rickshaw 
-                                    : _selectedVehicle == 'Moto' 
-                                        ? Icons.two_wheeler 
-                                        : Icons.directions_car,
+                                _selectedVehicle == 'Rickshaw'
+                                    ? Icons.electric_rickshaw
+                                    : _selectedVehicle == 'Moto'
+                                    ? Icons.two_wheeler
+                                    : Icons.directions_car,
                                 color: theme.colorScheme.primary,
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 _selectedVehicle,
-                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
@@ -1186,7 +1301,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           'Estimated distance: ${_routeDistanceKm.toStringAsFixed(1)} km (${_routeDurationMin.toStringAsFixed(0)} mins)',
                           style: TextStyle(
                             fontSize: 12,
-                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.6,
+                            ),
                           ),
                         ),
                       ),
@@ -1196,8 +1313,12 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           Expanded(
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Cancel'),
@@ -1208,14 +1329,63 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: theme.colorScheme.primary,
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                               onPressed: () {
                                 setStateDialog(() {
                                   bookingStage = 1;
                                 });
-                                Timer(const Duration(seconds: 4), () {
+                                final fare = _calculateFare(_selectedVehicle);
+                                Timer(const Duration(seconds: 4), () async {
+                                  try {
+                                    final rideId = FirebaseFirestore.instance.collection('rides').doc().id;
+                                    
+                                    // 1. Write the completed ride record to Firestore
+                                    await FirebaseFirestore.instance.collection('rides').doc(rideId).set({
+                                      'passengerId': widget.userData['uid'],
+                                      'passengerName': widget.userData['name'] ?? 'Passenger',
+                                      'driverId': 'mock_driver_uid_123',
+                                      'driverName': 'Ali Raza',
+                                      'driverRating': 4.9,
+                                      'driverPlate': 'LEJ-749',
+                                      'fromAddress': _pickupAddress,
+                                      'toAddress': _destinationAddress,
+                                      'fare': fare,
+                                      'status': 'Completed',
+                                      'vehicleType': _selectedVehicle,
+                                      'date': FieldValue.serverTimestamp(),
+                                      'rating': 5.0,
+                                      'paymentType': 'Wallet',
+                                    });
+
+                                    // 2. Perform transaction to update passenger wallet balance and total spend
+                                    final userDocRef = FirebaseFirestore.instance.collection('users').doc(widget.userData['uid']);
+                                    await FirebaseFirestore.instance.runTransaction((transaction) async {
+                                      final userSnapshot = await transaction.get(userDocRef);
+                                      if (userSnapshot.exists) {
+                                        final data = userSnapshot.data() as Map<String, dynamic>;
+                                        final double currentBalance = (data['walletBalance'] ?? 0.0) is num 
+                                            ? (data['walletBalance'] as num).toDouble() 
+                                            : 0.0;
+                                        final double currentSpend = (data['totalSpend'] ?? 0.0) is num 
+                                            ? (data['totalSpend'] as num).toDouble() 
+                                            : 0.0;
+                                        
+                                        transaction.update(userDocRef, {
+                                          'walletBalance': currentBalance - fare,
+                                          'totalSpend': currentSpend + fare,
+                                        });
+                                      }
+                                    });
+                                  } catch (e) {
+                                    debugPrint("Error processing dynamic booking transaction: $e");
+                                  }
+
                                   if (context.mounted) {
                                     setStateDialog(() {
                                       bookingStage = 2;
@@ -1223,13 +1393,15 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   }
                                 });
                               },
-                              child: const Text('Book Now', style: TextStyle(color: Colors.white)),
+                              child: const Text(
+                                'Book Now',
+                                style: TextStyle(color: Colors.white),
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ]
-                    else if (bookingStage == 1) ...[
+                    ] else if (bookingStage == 1) ...[
                       const SizedBox(height: 20),
                       SizedBox(
                         height: 100,
@@ -1242,10 +1414,16 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                               width: 60,
                               height: 60,
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                                color: theme.colorScheme.primary.withValues(
+                                  alpha: 0.15,
+                                ),
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(Icons.search, color: theme.colorScheme.primary, size: 30),
+                              child: Icon(
+                                Icons.search,
+                                color: theme.colorScheme.primary,
+                                size: 30,
+                              ),
                             ),
                           ],
                         ),
@@ -1264,20 +1442,25 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         'Matching you with nearest $_selectedVehicle driver',
                         style: TextStyle(
                           fontSize: 13,
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.6,
+                          ),
                         ),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 20),
-                    ]
-                    else ...[
+                    ] else ...[
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: Colors.green.withValues(alpha: 0.15),
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.check_circle, color: Colors.green, size: 48),
+                        child: const Icon(
+                          Icons.check_circle,
+                          color: Colors.green,
+                          size: 48,
+                        ),
                       ),
                       const SizedBox(height: 16),
                       const Text(
@@ -1300,7 +1483,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          border: Border.all(color: theme.colorScheme.onSurface.withValues(alpha: 0.1)),
+                          border: Border.all(
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.1,
+                            ),
+                          ),
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Row(
@@ -1308,7 +1495,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             const CircleAvatar(
                               radius: 26,
                               backgroundColor: Colors.blueAccent,
-                              child: Icon(Icons.person, color: Colors.white, size: 28),
+                              child: Icon(
+                                Icons.person,
+                                color: Colors.white,
+                                size: 28,
+                              ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -1317,15 +1508,26 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 children: [
                                   const Text(
                                     'Ahmed Ali',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
                                   ),
                                   Row(
                                     children: [
-                                      const Icon(Icons.star, color: Colors.amber, size: 14),
+                                      const Icon(
+                                        Icons.star,
+                                        color: Colors.amber,
+                                        size: 14,
+                                      ),
                                       const SizedBox(width: 4),
                                       Text(
                                         '4.9 (120 rides)',
-                                        style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.6),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -1336,9 +1538,14 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
                                   decoration: BoxDecoration(
-                                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                                    color: theme.colorScheme.primary.withValues(
+                                      alpha: 0.1,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -1353,7 +1560,11 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 const SizedBox(height: 4),
                                 Text(
                                   'White Corolla',
-                                  style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: 0.6),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1367,13 +1578,18 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: theme.colorScheme.primary,
                             padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                           onPressed: () {
                             Navigator.pop(context);
                             _clearTrip();
                           },
-                          child: const Text('Awesome!', style: TextStyle(color: Colors.white)),
+                          child: const Text(
+                            'Awesome!',
+                            style: TextStyle(color: Colors.white),
+                          ),
                         ),
                       ),
                     ],
@@ -1499,7 +1715,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         'lib/assets/images/car.png',
                         icon: Icons.electric_rickshaw,
                         isSelected: _selectedVehicle == 'Rickshaw',
-                        onTap: () => setState(() => _selectedVehicle = 'Rickshaw'),
+                        onTap: () =>
+                            setState(() => _selectedVehicle = 'Rickshaw'),
                       ),
                       const SizedBox(width: 12),
                       _buildVehicleOption(
@@ -1514,7 +1731,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         'City to City',
                         'lib/assets/images/car.png',
                         isSelected: _selectedVehicle == 'City to City',
-                        onTap: () => setState(() => _selectedVehicle = 'City to City'),
+                        onTap: () =>
+                            setState(() => _selectedVehicle = 'City to City'),
                       ),
                     ],
                   ),
@@ -1529,8 +1747,14 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                       setState(() {
                         _isSearching = true;
                         _searchingForPickup = false;
-                        _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
-                        _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                        _pickupSearchController.text =
+                            _pickupAddress == "Lahore, Pakistan"
+                            ? ""
+                            : _pickupAddress;
+                        _destinationSearchController.text =
+                            _destinationAddress == "Where to & for how much?"
+                            ? ""
+                            : _destinationAddress;
                         _searchResults = [];
                       });
                       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1547,7 +1771,14 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             ? Colors.white.withValues(alpha: 0.05)
                             : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(16),
-                        border: _isRouteSelected ? Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.4), width: 1.5) : null,
+                        border: _isRouteSelected
+                            ? Border.all(
+                                color: theme.colorScheme.primary.withValues(
+                                  alpha: 0.4,
+                                ),
+                                width: 1.5,
+                              )
+                            : null,
                       ),
                       child: Row(
                         children: [
@@ -1573,9 +1804,10 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 Text(
                                   _destinationAddress,
                                   style: TextStyle(
-                                    color: _isRouteSelected 
+                                    color: _isRouteSelected
                                         ? theme.colorScheme.onSurface
-                                        : theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                                        : theme.colorScheme.onSurface
+                                              .withValues(alpha: 0.6),
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1665,19 +1897,32 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                             child: ElevatedButton(
                               onPressed: _isRouteSelected
                                   ? () {
-                                      _showBookingConfirmationDialog(context, theme, isDark);
+                                      _showBookingConfirmationDialog(
+                                        context,
+                                        theme,
+                                        isDark,
+                                      );
                                     }
                                   : () {
                                       setState(() {
                                         _isSearching = true;
                                         _searchingForPickup = false;
-                                        _pickupSearchController.text = _pickupAddress == "Lahore, Pakistan" ? "" : _pickupAddress;
-                                        _destinationSearchController.text = _destinationAddress == "Where to & for how much?" ? "" : _destinationAddress;
+                                        _pickupSearchController.text =
+                                            _pickupAddress == "Lahore, Pakistan"
+                                            ? ""
+                                            : _pickupAddress;
+                                        _destinationSearchController.text =
+                                            _destinationAddress ==
+                                                "Where to & for how much?"
+                                            ? ""
+                                            : _destinationAddress;
                                         _searchResults = [];
                                       });
-                                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                                        _destinationFocusNode.requestFocus();
-                                      });
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            _destinationFocusNode
+                                                .requestFocus();
+                                          });
                                     },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: theme.colorScheme.primary,
@@ -1690,7 +1935,9 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 ),
                               ),
                               child: Text(
-                                _isRouteSelected ? 'Confirm & Go' : 'Enter Destination',
+                                _isRouteSelected
+                                    ? 'Confirm & Go'
+                                    : 'Enter Destination',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 16,
@@ -1732,7 +1979,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  _isRouteSelected 
+                                  _isRouteSelected
                                       ? 'Rs. ${_calculateFare(_selectedVehicle).toStringAsFixed(0)}'
                                       : 'No route',
                                   style: TextStyle(

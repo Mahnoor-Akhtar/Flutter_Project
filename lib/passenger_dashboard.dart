@@ -31,10 +31,10 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
           _pages[index] = PassengerHomeTab(userData: widget.userData);
           break;
         case 1:
-          _pages[index] = const PassengerOrdersTab();
+          _pages[index] = PassengerOrdersTab(userData: widget.userData);
           break;
         case 2:
-          _pages[index] = const PassengerWalletTab();
+          _pages[index] = PassengerWalletTab(userData: widget.userData);
           break;
         case 3:
           _pages[index] = PassengerProfileTab(userData: widget.userData);
@@ -74,29 +74,61 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
           type: BottomNavigationBarType.fixed,
           backgroundColor: theme.scaffoldBackgroundColor,
           selectedItemColor: theme.colorScheme.primary,
-          unselectedItemColor: isDark ? Colors.grey[500] : const Color(0xFF94A3B8),
+          unselectedItemColor: isDark
+              ? Colors.grey[500]
+              : const Color(0xFF94A3B8),
           elevation: 0,
-          selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500, fontSize: 12),
+          selectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
+            fontSize: 12,
+          ),
           items: const [
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.route_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.route)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.route_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.route),
+              ),
               label: 'Ride',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.receipt_long_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.receipt_long)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.receipt_long_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.receipt_long),
+              ),
               label: 'My orders',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.account_balance_wallet_outlined)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.account_balance_wallet)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.account_balance_wallet_outlined),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.account_balance_wallet),
+              ),
               label: 'Wallet',
             ),
             BottomNavigationBarItem(
-              icon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person_outline)),
-              activeIcon: Padding(padding: EdgeInsets.only(bottom: 4.0), child: Icon(Icons.person)),
+              icon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.person_outline),
+              ),
+              activeIcon: Padding(
+                padding: EdgeInsets.only(bottom: 4.0),
+                child: Icon(Icons.person),
+              ),
               label: 'Profile',
             ),
           ],
@@ -160,13 +192,19 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                           children: [
                             ...List.generate(
                               5,
-                              (index) => Icon(Icons.star, size: 16, color: theme.colorScheme.primary),
+                              (index) => Icon(
+                                Icons.star,
+                                size: 16,
+                                color: theme.colorScheme.primary,
+                              ),
                             ),
                             const SizedBox(width: 6),
                             Text(
                               '4.80',
                               style: TextStyle(
-                                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                color: isDark
+                                    ? Colors.grey[400]
+                                    : Colors.grey[600],
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -180,7 +218,11 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
               ),
             ),
 
-            Divider(color: isDark ? Colors.grey[800] : Colors.grey[200], thickness: 1, height: 1),
+            Divider(
+              color: isDark ? Colors.grey[800] : Colors.grey[200],
+              thickness: 1,
+              height: 1,
+            ),
             const SizedBox(height: 8),
 
             Expanded(
@@ -188,42 +230,103 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                 padding: EdgeInsets.zero,
                 physics: const BouncingScrollPhysics(),
                 children: [
-                  _buildDrawerItem(Icons.directions_car_outlined, 'City',
-                      onTap: () { Navigator.pop(context); setState(() => _currentIndex = 0); }),
-                  _buildDrawerItem(Icons.access_time, 'Request history',
-                      onTap: () { Navigator.pop(context); setState(() => _currentIndex = 1); }),
-                  _buildDrawerItem(Icons.public, 'City to City', isSelected: true,
-                      onTap: () { Navigator.pop(context); setState(() => _currentIndex = 0); }),
+                  _buildDrawerItem(
+                    Icons.directions_car_outlined,
+                    'City',
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _currentIndex = 0);
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.access_time,
+                    'Request history',
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _currentIndex = 1);
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.public,
+                    'City to City',
+                    isSelected: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      setState(() => _currentIndex = 0);
+                    },
+                  ),
                   const SizedBox(height: 8),
-                  Divider(color: isDark ? Colors.grey[800] : Colors.grey[200], indent: 24, endIndent: 24),
+                  Divider(
+                    color: isDark ? Colors.grey[800] : Colors.grey[200],
+                    indent: 24,
+                    endIndent: 24,
+                  ),
                   const SizedBox(height: 8),
-                  _buildDrawerItem(Icons.notifications_none, 'Notifications',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
-                      }),
-                  _buildDrawerItem(Icons.verified_user_outlined, 'Safety',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const SafetyScreen()));
-                      }),
-                  _buildDrawerItem(Icons.settings_outlined, 'Settings',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
-                      }),
-                  _buildDrawerItem(Icons.info_outline, 'Help',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(
-                            builder: (_) => const HelpSupportScreen(title: 'Help Center')));
-                      }),
-                  _buildDrawerItem(Icons.chat_bubble_outline, 'Support',
-                      onTap: () {
-                        Navigator.pop(context);
-                        Navigator.push(context, MaterialPageRoute(
-                            builder: (_) => const HelpSupportScreen(title: 'Support')));
-                      }),
+                  _buildDrawerItem(
+                    Icons.notifications_none,
+                    'Notifications',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.verified_user_outlined,
+                    'Safety',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const SafetyScreen()),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.settings_outlined,
+                    'Settings',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SettingsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.info_outline,
+                    'Help',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const HelpSupportScreen(title: 'Help Center'),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.chat_bubble_outline,
+                    'Support',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const HelpSupportScreen(title: 'Support'),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),
@@ -241,12 +344,26 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                     (route) => false,
                   );
                 },
-                icon: const Icon(Icons.logout, color: Colors.redAccent, size: 20),
-                label: const Text('Log Out', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w700)),
+                icon: const Icon(
+                  Icons.logout,
+                  color: Colors.redAccent,
+                  size: 20,
+                ),
+                label: const Text(
+                  'Log Out',
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 50),
-                  side: BorderSide(color: Colors.redAccent.withValues(alpha: 0.4)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  side: BorderSide(
+                    color: Colors.redAccent.withValues(alpha: 0.4),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             ),
@@ -269,7 +386,12 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     );
   }
 
-  Widget _buildDrawerItem(IconData icon, String title, {bool isSelected = false, VoidCallback? onTap}) {
+  Widget _buildDrawerItem(
+    IconData icon,
+    String title, {
+    bool isSelected = false,
+    VoidCallback? onTap,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -277,14 +399,23 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         selected: isSelected,
         selectedTileColor: theme.colorScheme.primary.withValues(alpha: 0.1),
-        leading: Icon(icon,
-            color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant, size: 26),
-        title: Text(title,
-            style: TextStyle(
-              color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-              fontSize: 16,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            )),
+        leading: Icon(
+          icon,
+          color: isSelected
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurfaceVariant,
+          size: 26,
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            color: isSelected
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurface,
+            fontSize: 16,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
         onTap: onTap,
       ),
     );

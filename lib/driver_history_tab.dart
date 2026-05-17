@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class DriverHistoryTab extends StatefulWidget {
-  const DriverHistoryTab({super.key});
+  final Map<String, dynamic> userData;
+  const DriverHistoryTab({super.key, required this.userData});
 
   @override
   State<DriverHistoryTab> createState() => _DriverHistoryTabState();
@@ -10,73 +12,56 @@ class DriverHistoryTab extends StatefulWidget {
 class _DriverHistoryTabState extends State<DriverHistoryTab> {
   String _selectedFilter = 'All';
 
-  // Dummy data tailored for a Driver's perspective
-  final List<Map<String, dynamic>> _allRides = [
-    {
-      'id': '#TRP-8271',
-      'date': 'Today, 2:45 PM',
-      'passenger': 'Zaid Khan',
-      'rating': '4.8',
-      'from': 'University of Gujrat',
-      'to': 'Kutchery Chowk',
-      'earnings': '+\$14.50',
-      'paymentType': 'Wallet',
-      'status': 'Completed',
-      'statusColor': const Color(0xFF10B981), // Emerald Green
-    },
-    {
-      'id': '#TRP-9982',
-      'date': 'Today, 11:20 AM',
-      'passenger': 'Sarah Ahmed',
-      'rating': '5.0',
-      'from': 'Model Town',
-      'to': 'City Hospital',
-      'earnings': '+\$8.00',
-      'paymentType': 'Cash',
-      'status': 'Completed',
-      'statusColor': const Color(0xFF10B981),
-    },
-    {
-      'id': '#TRP-7129',
-      'date': 'Yesterday, 3:15 PM',
-      'passenger': 'M. Usman',
-      'rating': '4.5',
-      'from': 'Railway Station',
-      'to': 'Fawara Chowk',
-      'earnings': '+\$6.50',
-      'paymentType': 'Wallet',
-      'status': 'Completed',
-      'statusColor': const Color(0xFF10B981),
-    },
-    {
-      'id': '#TRP-6541',
-      'date': 'Yesterday, 1:00 PM',
-      'passenger': 'Ali Raza',
-      'rating': '4.9',
-      'from': 'Gulshan Colony',
-      'to': 'GT Road',
-      'earnings': '\$0.00',
-      'paymentType': '-',
-      'status': 'Cancelled',
-      'statusColor': Colors.redAccent,
-    },
-    {
-      'id': '#TRP-5512',
-      'date': '02 May, 09:30 AM',
-      'passenger': 'Hassan Tariq',
-      'rating': '4.7',
-      'from': 'Shadiwal Road',
-      'to': 'Service Mor',
-      'earnings': '+\$12.00',
-      'paymentType': 'Cash',
-      'status': 'Completed',
-      'statusColor': const Color(0xFF10B981),
-    },
-  ];
+  String _formatTimestamp(dynamic timestamp) {
+    if (timestamp == null) return 'Recent';
+    if (timestamp is Timestamp) {
+      DateTime dt = timestamp.toDate();
+      final now = DateTime.now();
+      final diff = now.difference(dt);
+      final isToday = diff.inDays == 0 && now.day == dt.day;
+      final isYesterday = diff.inDays <= 1 && now.subtract(const Duration(days: 1)).day == dt.day;
+      
+      String timeStr = "${dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour)}:${dt.minute.toString().padLeft(2, '0')} ${dt.hour >= 12 ? 'PM' : 'AM'}";
+      
+      if (isToday) {
+        return "Today, $timeStr";
+      } else if (isYesterday) {
+        return "Yesterday, $timeStr";
+      } else {
+        final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return "${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]}, $timeStr";
+      }
+    }
+    return timestamp.toString();
+  }
 
-  List<Map<String, dynamic>> get _filteredRides {
-    if (_selectedFilter == 'All') return _allRides;
-    return _allRides.where((ride) => ride['status'] == _selectedFilter).toList();
+  Map<String, dynamic> _mapDocumentToRideMap(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final status = data['status'] ?? 'Completed';
+    Color statusColor = const Color(0xFF10B981);
+    if (status == 'Cancelled') {
+      statusColor = Colors.redAccent;
+    } else if (status == 'Upcoming') {
+      statusColor = Colors.orange;
+    }
+
+    final fareVal = data['fare'] ?? 0.0;
+    final earningsStr = status == 'Completed'
+        ? '+Rs. ${fareVal is num ? fareVal.toStringAsFixed(0) : fareVal}'
+        : 'Rs. 0';
+
+    return {
+      'id': doc.id.length > 8 ? '#TRP-${doc.id.substring(0, 4).toUpperCase()}' : '#TRP-${doc.id}',
+      'date': _formatTimestamp(data['date']),
+      'passenger': data['passengerName'] ?? 'Passenger',
+      'rating': data['rating']?.toString() ?? '5.0',
+      'from': data['fromAddress'] ?? data['from'] ?? 'Pickup Point',
+      'to': data['toAddress'] ?? data['to'] ?? 'Destination',
+      'earnings': earningsStr,
+      'paymentType': data['paymentType'] ?? 'Wallet',
+      'status': status,
+      'statusColor': statusColor,
+    };
   }
 
   @override
@@ -99,89 +84,139 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
         elevation: 0,
         centerTitle: true,
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Weekly Summary Header
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      body: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance
+            .collection('rides')
+            .where('driverId', isEqualTo: widget.userData['uid'])
+            .snapshots(),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            debugPrint("History query error: ${snapshot.error}");
+          }
+
+          final allDocs = (snapshot.data?.docs ?? []).toList();
+          // Sort in memory to avoid Firestore composite index requirement
+          allDocs.sort((a, b) {
+            final aData = a.data() as Map<String, dynamic>? ?? {};
+            final bData = b.data() as Map<String, dynamic>? ?? {};
+            final aDate = aData['date'];
+            final bDate = bData['date'];
+            if (aDate is Timestamp && bDate is Timestamp) {
+              return bDate.compareTo(aDate);
+            }
+            return 0;
+          });
+          
+          final completedRides = allDocs.where((doc) => (doc.data() as Map<String, dynamic>)['status'] == 'Completed').toList();
+          final double totalEarnings = completedRides.fold(0.0, (sum, doc) {
+            final rideData = doc.data() as Map<String, dynamic>;
+            final fare = rideData['fare'] ?? 0.0;
+            return sum + (fare is num ? fare.toDouble() : 0.0);
+          });
+
+          final filteredRides = allDocs.map((doc) => _mapDocumentToRideMap(doc)).where((ride) {
+            final status = ride['status'] ?? 'Completed';
+            if (_selectedFilter == 'All') return true;
+            return status == _selectedFilter;
+          }).toList();
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Weekly Summary Header
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'This Week',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'This Week',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? Colors.grey[400]
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${allDocs.length} Rides',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '42 Rides',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                        color: theme.colorScheme.onSurface,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        'Rs. ${totalEarnings.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          color: Color(0xFF10B981),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Text(
-                    '+\$342.50',
-                    style: TextStyle(
-                      color: Color(0xFF10B981),
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
+              ),
+              const SizedBox(height: 12),
+
+              // Professional Filter Tabs
+              Container(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      _buildFilterChip('All'),
+                      _buildFilterChip('Completed'),
+                      _buildFilterChip('Cancelled'),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Professional Filter Tabs
-          Container(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  _buildFilterChip('All'),
-                  _buildFilterChip('Completed'),
-                  _buildFilterChip('Cancelled'),
-                ],
               ),
-            ),
-          ),
 
-          // Orders List
-          Expanded(
-            child: _filteredRides.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              physics: const BouncingScrollPhysics(),
-              itemCount: _filteredRides.length,
-              itemBuilder: (context, index) {
-                final ride = _filteredRides[index];
-                return _buildRideCard(ride);
-              },
-            ),
-          ),
-        ],
+              // Orders List
+              Expanded(
+                child: filteredRides.isEmpty
+                    ? _buildEmptyState()
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 8,
+                        ),
+                        physics: const BouncingScrollPhysics(),
+                        itemCount: filteredRides.length,
+                        itemBuilder: (context, index) {
+                          final ride = filteredRides[index];
+                          return _buildRideCard(ride);
+                        },
+                      ),
+              ),
+            ],
+          );
+        }
       ),
     );
   }
@@ -197,7 +232,9 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9),
+              color: isDark
+                  ? Colors.white.withOpacity(0.05)
+                  : const Color(0xFFF1F5F9),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -237,7 +274,11 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
     return Padding(
       padding: const EdgeInsets.only(right: 12),
       child: Material(
-        color: isSelected ? theme.colorScheme.primary : (isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9)),
+        color: isSelected
+            ? theme.colorScheme.primary
+            : (isDark
+                  ? Colors.white.withOpacity(0.05)
+                  : const Color(0xFFF1F5F9)),
         borderRadius: BorderRadius.circular(24),
         elevation: isSelected ? 2 : 0,
         shadowColor: theme.colorScheme.primary.withOpacity(0.4),
@@ -250,7 +291,9 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
             child: Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.white : (isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.grey[400] : const Color(0xFF64748B)),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                 fontSize: 14,
               ),
@@ -301,10 +344,18 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9),
+                            color: isDark
+                                ? Colors.white.withOpacity(0.05)
+                                : const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(Icons.receipt_long, size: 20, color: isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                          child: Icon(
+                            Icons.receipt_long,
+                            size: 20,
+                            color: isDark
+                                ? Colors.grey[400]
+                                : const Color(0xFF64748B),
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Column(
@@ -315,35 +366,58 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                               style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 18,
-                                color: isCompleted ? const Color(0xFF10B981) : theme.colorScheme.onSurface,
+                                color: isCompleted
+                                    ? const Color(0xFF10B981)
+                                    : theme.colorScheme.onSurface,
                               ),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               ride['date'] as String,
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: isDark ? Colors.grey[500] : const Color(0xFF94A3B8)),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: isDark
+                                    ? Colors.grey[500]
+                                    : const Color(0xFF94A3B8),
+                              ),
                             ),
                           ],
                         ),
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
-                        color: isDark ? statusColor.withOpacity(0.15) : statusColor.withOpacity(0.1),
+                        color: isDark
+                            ? statusColor.withOpacity(0.15)
+                            : statusColor.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: statusColor.withOpacity(0.3)),
                       ),
                       child: Text(
                         ride['status'] as String,
-                        style: TextStyle(color: statusColor, fontWeight: FontWeight.w700, fontSize: 12),
+                        style: TextStyle(
+                          color: statusColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
 
-              Divider(height: 1, thickness: 1, color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9)),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: isDark
+                    ? Colors.white.withOpacity(0.05)
+                    : const Color(0xFFF1F5F9),
+              ),
 
               // Route info
               Padding(
@@ -354,13 +428,24 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                     // Route line
                     Column(
                       children: [
-                        Icon(Icons.radio_button_checked, size: 18, color: theme.colorScheme.primary),
+                        Icon(
+                          Icons.radio_button_checked,
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        ),
                         Container(
-                            width: 2,
-                            height: 32,
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            color: isDark ? Colors.white.withOpacity(0.1) : const Color(0xFFE2E8F0)),
-                        const Icon(Icons.location_on, size: 18, color: Color(0xFFD4AF37)),
+                          width: 2,
+                          height: 32,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          color: isDark
+                              ? Colors.white.withOpacity(0.1)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                        const Icon(
+                          Icons.location_on,
+                          size: 18,
+                          color: Color(0xFFD4AF37),
+                        ),
                       ],
                     ),
                     const SizedBox(width: 16),
@@ -370,14 +455,22 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                         children: [
                           Text(
                             ride['from'] as String,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 28),
                           Text(
                             ride['to'] as String,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -390,9 +483,14 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
 
               // Footer: Passenger info and Action
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.black.withOpacity(0.2) : const Color(0xFFF8FAFC),
+                  color: isDark
+                      ? Colors.black.withOpacity(0.2)
+                      : const Color(0xFFF8FAFC),
                 ),
                 child: Row(
                   children: [
@@ -400,11 +498,23 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withOpacity(0.1) : Colors.white,
+                        color: isDark
+                            ? Colors.white.withOpacity(0.1)
+                            : Colors.white,
                         shape: BoxShape.circle,
-                        border: Border.all(color: isDark ? Colors.transparent : const Color(0xFFE2E8F0)),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.transparent
+                              : const Color(0xFFE2E8F0),
+                        ),
                       ),
-                      child: Icon(Icons.person, size: 16, color: isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                      child: Icon(
+                        Icons.person,
+                        size: 16,
+                        color: isDark
+                            ? Colors.grey[400]
+                            : const Color(0xFF64748B),
+                      ),
                     ),
                     const SizedBox(width: 12),
 
@@ -415,41 +525,72 @@ class _DriverHistoryTabState extends State<DriverHistoryTab> {
                         children: [
                           Text(
                             ride['passenger'] as String,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isDark ? Colors.grey[300] : theme.colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : theme.colorScheme.onSurface,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Row(
                             children: [
-                              const Icon(Icons.star, size: 12, color: Color(0xFFF59E0B)), // Star icon
+                              const Icon(
+                                Icons.star,
+                                size: 12,
+                                color: Color(0xFFF59E0B),
+                              ), // Star icon
                               const SizedBox(width: 4),
                               Text(
                                 ride['rating'] as String,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : const Color(0xFF64748B),
+                                ),
                               ),
                             ],
-                          )
+                          ),
                         ],
                       ),
                     ),
 
                     // Payment Method Badge
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFE2E8F0),
+                        color: isDark
+                            ? Colors.white.withOpacity(0.05)
+                            : const Color(0xFFE2E8F0),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         children: [
                           Icon(
-                            ride['paymentType'] == 'Cash' ? Icons.payments_outlined : Icons.account_balance_wallet_outlined,
+                            ride['paymentType'] == 'Cash'
+                                ? Icons.payments_outlined
+                                : Icons.account_balance_wallet_outlined,
                             size: 14,
-                            color: isDark ? Colors.grey[300] : const Color(0xFF475569),
+                            color: isDark
+                                ? Colors.grey[300]
+                                : const Color(0xFF475569),
                           ),
                           const SizedBox(width: 4),
                           Text(
                             ride['paymentType'] as String,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: isDark ? Colors.grey[300] : const Color(0xFF475569)),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : const Color(0xFF475569),
+                            ),
                           ),
                         ],
                       ),

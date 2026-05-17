@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class DriverHomeTab extends StatefulWidget {
-  const DriverHomeTab({super.key});
+  final Map<String, dynamic> userData;
+  const DriverHomeTab({super.key, required this.userData});
 
   @override
   State<DriverHomeTab> createState() => _DriverHomeTabState();
@@ -96,18 +98,25 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
             initialZoom: _defaultZoom,
           ),
           children: [
-            if (isDark)
-              TileLayer(
-                urlTemplate: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-                subdomains: const ['a', 'b', 'c', 'd'],
-                userAgentPackageName: 'com.example.sawari',
-              )
-            else
-              TileLayer(
-                urlTemplate: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-                subdomains: const ['0', '1', '2', '3'],
-                userAgentPackageName: 'com.example.sawari',
-              ),
+            TileLayer(
+              urlTemplate:
+                  'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+              subdomains: const ['0', '1', '2', '3'],
+              userAgentPackageName: 'com.example.sawari',
+              tilesContainerBuilder: isDark
+                  ? (context, tilesContainer) {
+                      return ColorFiltered(
+                        colorFilter: const ColorFilter.matrix(<double>[
+                          -0.90, 0, 0, 0, 230,
+                          0, -0.90, 0, 0, 230,
+                          0, 0, -0.90, 0, 230,
+                          0, 0, 0, 1, 0,
+                        ]),
+                        child: tilesContainer,
+                      );
+                    }
+                  : null,
+            ),
             if (_currentPosition != null)
               MarkerLayer(
                 markers: [
@@ -149,7 +158,9 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
         if (!isOnline)
           Positioned.fill(
             child: Container(
-              color: isDark ? Colors.black.withOpacity(0.6) : Colors.white.withOpacity(0.5),
+              color: isDark
+                  ? Colors.black.withOpacity(0.6)
+                  : Colors.white.withOpacity(0.5),
             ),
           ),
 
@@ -158,17 +169,19 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
           top: topPadding + 12,
           left: 16,
           child: Builder(
-              builder: (context) {
-                return FloatingActionButton(
-                  heroTag: 'driver_menu_btn',
-                  backgroundColor: theme.scaffoldBackgroundColor,
-                  elevation: 2,
-                  mini: true,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                  child: Icon(Icons.menu, color: theme.colorScheme.primary),
-                );
-              }
+            builder: (context) {
+              return FloatingActionButton(
+                heroTag: 'driver_menu_btn',
+                backgroundColor: theme.scaffoldBackgroundColor,
+                elevation: 2,
+                mini: true,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                onPressed: () => Scaffold.of(context).openDrawer(),
+                child: Icon(Icons.menu, color: theme.colorScheme.primary),
+              );
+            },
           ),
         ),
 
@@ -185,7 +198,11 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                   : theme.scaffoldBackgroundColor.withOpacity(0.9),
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 10, offset: const Offset(0, 4)),
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.1),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
               ],
             ),
             child: Center(
@@ -209,7 +226,10 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
               child: Container(
                 width: 48,
                 height: 48,
-                decoration: BoxDecoration(color: theme.colorScheme.primary.withOpacity(0.15), shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
                 child: Center(
                   child: Container(
                     width: 20,
@@ -219,7 +239,11 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 3),
                       boxShadow: [
-                        BoxShadow(color: theme.colorScheme.primary.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 4)),
+                        BoxShadow(
+                          color: theme.colorScheme.primary.withOpacity(0.4),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
                       ],
                     ),
                   ),
@@ -240,14 +264,26 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                   shape: BoxShape.circle,
                   color: theme.colorScheme.primary,
                   boxShadow: [
-                    BoxShadow(color: theme.colorScheme.primary.withOpacity(0.4), blurRadius: 24, offset: const Offset(0, 8)),
+                    BoxShadow(
+                      color: theme.colorScheme.primary.withOpacity(0.4),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
+                    ),
                   ],
-                  border: Border.all(color: theme.colorScheme.primary.withOpacity(0.3), width: 8),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withOpacity(0.3),
+                    width: 8,
+                  ),
                 ),
                 child: const Center(
                   child: Text(
                     'GO',
-                    style: TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 2),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 40,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                    ),
                   ),
                 ),
               ),
@@ -274,7 +310,9 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                 backgroundColor: theme.scaffoldBackgroundColor,
                 elevation: 0,
                 mini: true,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 onPressed: () {
                   if (_currentPosition != null) {
                     _mapController.move(_currentPosition!, _defaultZoom);
@@ -282,7 +320,10 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                     _mapController.move(_defaultPosition, _defaultZoom);
                   }
                 },
-                child: Icon(Icons.my_location, color: theme.colorScheme.primary),
+                child: Icon(
+                  Icons.my_location,
+                  color: theme.colorScheme.primary,
+                ),
               ),
             ),
           ),
@@ -308,7 +349,11 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
             color: theme.scaffoldBackgroundColor,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             boxShadow: [
-              BoxShadow(color: Colors.black.withOpacity(isDark ? 0.4 : 0.08), blurRadius: 24, offset: const Offset(0, -4)),
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.4 : 0.08),
+                blurRadius: 24,
+                offset: const Offset(0, -4),
+              ),
             ],
           ),
           child: SingleChildScrollView(
@@ -324,7 +369,12 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                     margin: const EdgeInsets.only(top: 12, bottom: 24),
                     width: 48,
                     height: 5,
-                    decoration: BoxDecoration(color: isDark ? Colors.grey[700] : const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.grey[700]
+                          : const Color(0xFFE2E8F0),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 ),
 
@@ -332,9 +382,15 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: isDark ? Colors.white.withOpacity(0.05) : Colors.white,
+                    color: isDark
+                        ? Colors.white.withOpacity(0.05)
+                        : Colors.white,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9)),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withOpacity(0.05)
+                          : const Color(0xFFF1F5F9),
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -342,9 +398,26 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Accepting Rides', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: theme.colorScheme.onSurface)),
+                          Text(
+                            'Accepting Rides',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
                           const SizedBox(height: 4),
-                          Text(isOnline ? 'You are visible to passengers' : 'Go online to start earning', style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 13)),
+                          Text(
+                            isOnline
+                                ? 'You are visible to passengers'
+                                : 'Go online to start earning',
+                            style: TextStyle(
+                              color: isDark
+                                  ? Colors.grey[400]
+                                  : Colors.grey[600],
+                              fontSize: 13,
+                            ),
+                          ),
                         ],
                       ),
                       Switch(
@@ -358,23 +431,93 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                 const SizedBox(height: 24),
 
                 // Today's Summary
-                Text('Today\'s Summary', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: theme.colorScheme.onSurface)),
-                const SizedBox(height: 16),
-
-                Row(
-                  children: [
-                    Expanded(child: _buildSummaryCard('Earnings', '\$84.50', Icons.attach_money, const Color(0xFF10B981))),
-                    const SizedBox(width: 16),
-                    Expanded(child: _buildSummaryCard('Trips', '12', Icons.route_outlined, theme.colorScheme.primary)),
-                  ],
+                Text(
+                  'Today\'s Summary',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: theme.colorScheme.onSurface,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(child: _buildSummaryCard('Time Online', '4h 30m', Icons.access_time, const Color(0xFFF59E0B))),
-                    const SizedBox(width: 16),
-                    Expanded(child: _buildSummaryCard('Acceptance', '94%', Icons.check_circle_outline, const Color(0xFF6366F1))),
-                  ],
+
+                StreamBuilder<DocumentSnapshot>(
+                  stream: FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(widget.userData['uid'])
+                      .snapshots(),
+                  builder: (context, snapshot) {
+                    Map<String, dynamic> data = widget.userData;
+                    if (snapshot.hasData && snapshot.data!.exists) {
+                      data = snapshot.data!.data() as Map<String, dynamic>;
+                    }
+
+                    final earningsVal = data['todayEarnings'] ?? data['earnings'] ?? 0.0;
+                    final earningsStr = earningsVal is num
+                        ? 'Rs. ${earningsVal.toStringAsFixed(0)}'
+                        : earningsVal.toString();
+
+                    final tripsVal = data['todayTrips'] ?? data['totalTrips'] ?? 0;
+                    final tripsStr = tripsVal.toString();
+
+                    final hoursVal = data['onlineHours'] ?? 0.0;
+                    final hoursStr = hoursVal is num
+                        ? '${hoursVal.toStringAsFixed(1)}h'
+                        : hoursVal.toString();
+
+                    final acceptVal = data['acceptanceRate'] ?? 100.0;
+                    final acceptStr = acceptVal is num
+                        ? '${acceptVal.toStringAsFixed(0)}%'
+                        : acceptVal.toString();
+
+                    return Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'Earnings',
+                                earningsStr,
+                                Icons.attach_money,
+                                const Color(0xFF10B981),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'Trips',
+                                tripsStr,
+                                Icons.route_outlined,
+                                theme.colorScheme.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'Time Online',
+                                hoursStr,
+                                Icons.access_time,
+                                const Color(0xFFF59E0B),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: _buildSummaryCard(
+                                'Acceptance',
+                                acceptStr,
+                                Icons.check_circle_outline,
+                                const Color(0xFF6366F1),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 32),
               ],
@@ -385,12 +528,19 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
     );
   }
 
-  Widget _buildSummaryCard(String title, String value, IconData icon, Color color) {
+  Widget _buildSummaryCard(
+    String title,
+    String value,
+    IconData icon,
+    Color color,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF8FAFC),
+        color: isDark
+            ? Colors.white.withOpacity(0.05)
+            : const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -398,9 +548,23 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
         children: [
           Icon(icon, color: color, size: 24),
           const SizedBox(height: 12),
-          Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Theme.of(context).colorScheme.onSurface)),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
           const SizedBox(height: 4),
-          Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isDark ? Colors.grey[400] : const Color(0xFF64748B))),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
+            ),
+          ),
         ],
       ),
     );
