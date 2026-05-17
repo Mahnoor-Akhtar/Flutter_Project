@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class PassengerOrdersTab extends StatefulWidget {
-  const PassengerOrdersTab({super.key});
+  final Map<String, dynamic> userData;
+  const PassengerOrdersTab({super.key, required this.userData});
 
   @override
   State<PassengerOrdersTab> createState() => _PassengerOrdersTabState();
@@ -10,77 +12,65 @@ class PassengerOrdersTab extends StatefulWidget {
 class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
   String _selectedFilter = 'All';
 
-  final List<Map<String, dynamic>> _allOrders = [
-    {
-      'id': '#SW-8271',
-      'date': 'Today, 10:30 AM',
-      'from': 'Gulshan Colony, Jalalpur Jattan',
-      'to': 'GT Road, Gujrat',
-      'fare': '\$12.50',
-      'status': 'Completed',
-      'statusColor': Colors.green,
-      'vehicleType': 'Ride (Car)',
-      'vehicleIcon': Icons.directions_car,
-      'driver': 'Ahmed Ali',
-      'plate': 'LEC-1234',
-    },
-    {
-      'id': '#SW-9982',
-      'date': 'Tomorrow, 08:00 AM',
-      'from': 'Home (Model Town)',
-      'to': 'Office Tower A',
-      'fare': '\$10.00',
-      'status': 'Upcoming',
-      'statusColor': const Color(0xFFD4AF37),
-      'vehicleType': 'Ride (Car)',
-      'vehicleIcon': Icons.directions_car,
-      'driver': 'Waiting for assignment',
-      'plate': '---',
-    },
-    {
-      'id': '#SW-7129',
-      'date': 'Yesterday, 06:15 PM',
-      'from': 'Kutchery Chowk, Gujrat',
-      'to': 'University of Gujrat',
-      'fare': '\$18.00',
-      'status': 'Completed',
-      'statusColor': Colors.green,
-      'vehicleType': 'City to City',
-      'vehicleIcon': Icons.location_city,
-      'driver': 'Zaid Khan',
-      'plate': 'GTR-5678',
-    },
-    {
-      'id': '#SW-6541',
-      'date': '02 May, 09:00 AM',
-      'from': 'Fawara Chowk',
-      'to': 'Railway Station, Gujrat',
-      'fare': '\$5.00',
-      'status': 'Cancelled',
-      'statusColor': Colors.redAccent,
-      'vehicleType': 'Rickshaw',
-      'vehicleIcon': Icons.electric_rickshaw,
-      'driver': 'M. Usman',
-      'plate': 'RIC-992',
-    },
-    {
-      'id': '#SW-5512',
-      'date': '01 May, 11:30 PM',
-      'from': 'Shadiwal Road',
-      'to': 'City Hospital',
-      'fare': '\$15.00',
-      'status': 'Completed',
-      'statusColor': Colors.green,
-      'vehicleType': 'Moto',
-      'vehicleIcon': Icons.two_wheeler,
-      'driver': 'Ali Raza',
-      'plate': 'MTO-441',
-    },
-  ];
+  String _formatTimestamp(dynamic timestamp) {
+    if (timestamp == null) return 'Recent';
+    if (timestamp is Timestamp) {
+      DateTime dt = timestamp.toDate();
+      final now = DateTime.now();
+      final diff = now.difference(dt);
+      final isToday = diff.inDays == 0 && now.day == dt.day;
+      final isYesterday = diff.inDays <= 1 && now.subtract(const Duration(days: 1)).day == dt.day;
+      
+      String timeStr = "${dt.hour > 12 ? dt.hour - 12 : (dt.hour == 0 ? 12 : dt.hour)}:${dt.minute.toString().padLeft(2, '0')} ${dt.hour >= 12 ? 'PM' : 'AM'}";
+      
+      if (isToday) {
+        return "Today, $timeStr";
+      } else if (isYesterday) {
+        return "Yesterday, $timeStr";
+      } else {
+        final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return "${dt.day.toString().padLeft(2, '0')} ${months[dt.month - 1]}, $timeStr";
+      }
+    }
+    return timestamp.toString();
+  }
 
-  List<Map<String, dynamic>> get _filteredOrders {
-    if (_selectedFilter == 'All') return _allOrders;
-    return _allOrders.where((order) => order['status'] == _selectedFilter).toList();
+  Map<String, dynamic> _mapDocumentToOrderMap(DocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final status = data['status'] ?? 'Completed';
+    Color statusColor = const Color(0xFF10B981);
+    if (status == 'Cancelled') {
+      statusColor = Colors.redAccent;
+    } else if (status == 'Upcoming') {
+      statusColor = Colors.orange;
+    }
+
+    final fareVal = data['fare'] ?? 0.0;
+    final fareStr = fareVal is num ? 'Rs. ${fareVal.toStringAsFixed(0)}' : fareVal.toString();
+
+    final vehicleType = data['vehicleType'] ?? 'Ride (Car)';
+    IconData vehicleIcon = Icons.directions_car;
+    if (vehicleType == 'Rickshaw') {
+      vehicleIcon = Icons.electric_rickshaw;
+    } else if (vehicleType == 'Moto') {
+      vehicleIcon = Icons.two_wheeler;
+    } else if (vehicleType == 'City to City') {
+      vehicleIcon = Icons.location_city;
+    }
+
+    return {
+      'id': doc.id.length > 8 ? '#SW-${doc.id.substring(0, 4).toUpperCase()}' : '#SW-${doc.id}',
+      'date': _formatTimestamp(data['date']),
+      'from': data['fromAddress'] ?? data['from'] ?? 'Pickup Point',
+      'to': data['toAddress'] ?? data['to'] ?? 'Destination',
+      'fare': fareStr,
+      'status': status,
+      'statusColor': statusColor,
+      'driver': data['driverName'] ?? 'Ahmed Ali',
+      'plate': data['driverPlate'] ?? data['plate'] ?? 'LEJ-749',
+      'vehicleType': vehicleType,
+      'vehicleIcon': vehicleIcon,
+    };
   }
 
   @override
@@ -91,12 +81,12 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(
-            'Ride History',
-            style: TextStyle(
-              color: theme.colorScheme.onSurface,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.5,
-            )
+          'Ride History',
+          style: TextStyle(
+            color: theme.colorScheme.onSurface,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.5,
+          ),
         ),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
@@ -125,15 +115,55 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
 
           // Orders List
           Expanded(
-            child: _filteredOrders.isEmpty
-                ? _buildEmptyState()
-                : ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              physics: const BouncingScrollPhysics(),
-              itemCount: _filteredOrders.length,
-              itemBuilder: (context, index) {
-                final order = _filteredOrders[index];
-                return _buildOrderCard(order);
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('rides')
+                  .where('passengerId', isEqualTo: widget.userData['uid'])
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (snapshot.hasError) {
+                  debugPrint("Orders query error: ${snapshot.error}");
+                }
+
+                final allDocs = (snapshot.data?.docs ?? []).toList();
+                // Sort in memory to avoid Firestore composite index requirement
+                allDocs.sort((a, b) {
+                  final aData = a.data() as Map<String, dynamic>? ?? {};
+                  final bData = b.data() as Map<String, dynamic>? ?? {};
+                  final aDate = aData['date'];
+                  final bDate = bData['date'];
+                  if (aDate is Timestamp && bDate is Timestamp) {
+                    return bDate.compareTo(aDate);
+                  }
+                  return 0;
+                });
+
+                final filteredOrders = allDocs.map((doc) => _mapDocumentToOrderMap(doc)).where((order) {
+                  final status = order['status'] ?? 'Completed';
+                  if (_selectedFilter == 'All') return true;
+                  return status == _selectedFilter;
+                }).toList();
+
+                if (filteredOrders.isEmpty) {
+                  return _buildEmptyState();
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: filteredOrders.length,
+                  itemBuilder: (context, index) {
+                    final order = filteredOrders[index];
+                    return _buildOrderCard(order);
+                  },
+                );
               },
             ),
           ),
@@ -153,13 +183,15 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9),
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : const Color(0xFFF1F5F9),
               shape: BoxShape.circle,
             ),
             child: Icon(
-                Icons.receipt_long_outlined,
-                size: 64,
-                color: isDark ? Colors.grey[600] : const Color(0xFFCBD5E1)
+              Icons.receipt_long_outlined,
+              size: 64,
+              color: isDark ? Colors.grey[600] : const Color(0xFFCBD5E1),
             ),
           ),
           const SizedBox(height: 24),
@@ -193,7 +225,11 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
     return Padding(
       padding: const EdgeInsets.only(right: 12),
       child: Material(
-        color: isSelected ? theme.colorScheme.primary : (isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9)),
+        color: isSelected
+            ? theme.colorScheme.primary
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : const Color(0xFFF1F5F9)),
         borderRadius: BorderRadius.circular(24),
         elevation: isSelected ? 2 : 0,
         shadowColor: theme.colorScheme.primary.withValues(alpha: 0.4),
@@ -206,7 +242,9 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
             child: Text(
               label,
               style: TextStyle(
-                color: isSelected ? Colors.white : (isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                color: isSelected
+                    ? Colors.white
+                    : (isDark ? Colors.grey[400] : const Color(0xFF64748B)),
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
                 fontSize: 14,
               ),
@@ -256,10 +294,16 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(alpha: 0.1),
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.1,
+                            ),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(order['vehicleIcon'] as IconData, size: 20, color: theme.colorScheme.primary),
+                          child: Icon(
+                            order['vehicleIcon'] as IconData,
+                            size: 20,
+                            color: theme.colorScheme.primary,
+                          ),
                         ),
                         const SizedBox(width: 14),
                         Column(
@@ -267,34 +311,61 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                           children: [
                             Text(
                               order['vehicleType'] as String,
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: theme.colorScheme.onSurface),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: theme.colorScheme.onSurface,
+                              ),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                                order['id'] as String,
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: isDark ? Colors.grey[500] : const Color(0xFF94A3B8))
+                              order['id'] as String,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: isDark
+                                    ? Colors.grey[500]
+                                    : const Color(0xFF94A3B8),
+                              ),
                             ),
                           ],
                         ),
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
-                        color: isDark ? statusColor.withValues(alpha: 0.15) : statusColor.withValues(alpha: 0.1),
+                        color: isDark
+                            ? statusColor.withValues(alpha: 0.15)
+                            : statusColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: statusColor.withValues(alpha: 0.3)),
+                        border: Border.all(
+                          color: statusColor.withValues(alpha: 0.3),
+                        ),
                       ),
                       child: Text(
                         order['status'] as String,
-                        style: TextStyle(color: statusColor, fontWeight: FontWeight.w700, fontSize: 12),
+                        style: TextStyle(
+                          color: statusColor,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
 
-              Divider(height: 1, thickness: 1, color: isDark ? Colors.white.withValues(alpha: 0.05) : const Color(0xFFF1F5F9)),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF1F5F9),
+              ),
 
               // Route info
               Padding(
@@ -305,14 +376,24 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                     // Route line
                     Column(
                       children: [
-                        Icon(Icons.radio_button_checked, size: 18, color: theme.colorScheme.primary),
-                        Container(
-                            width: 2,
-                            height: 32,
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            color: isDark ? Colors.white.withValues(alpha: 0.1) : const Color(0xFFE2E8F0)
+                        Icon(
+                          Icons.radio_button_checked,
+                          size: 18,
+                          color: theme.colorScheme.primary,
                         ),
-                        const Icon(Icons.location_on, size: 18, color: Color(0xFFD4AF37)),
+                        Container(
+                          width: 2,
+                          height: 32,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.1)
+                              : const Color(0xFFE2E8F0),
+                        ),
+                        const Icon(
+                          Icons.location_on,
+                          size: 18,
+                          color: Color(0xFFD4AF37),
+                        ),
                       ],
                     ),
                     const SizedBox(width: 16),
@@ -322,14 +403,22 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                         children: [
                           Text(
                             order['from'] as String,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 28),
                           Text(
                             order['to'] as String,
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -339,7 +428,11 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                     // Fare
                     Text(
                       order['fare'] as String,
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: theme.colorScheme.primary),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: theme.colorScheme.primary,
+                      ),
                     ),
                   ],
                 ),
@@ -347,20 +440,37 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
 
               // Footer: Driver info and Action
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
                 decoration: BoxDecoration(
-                  color: isDark ? Colors.black.withValues(alpha: 0.2) : const Color(0xFFF8FAFC),
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.2)
+                      : const Color(0xFFF8FAFC),
                 ),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.white,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.1)
+                            : Colors.white,
                         shape: BoxShape.circle,
-                        border: Border.all(color: isDark ? Colors.transparent : const Color(0xFFE2E8F0)),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.transparent
+                              : const Color(0xFFE2E8F0),
+                        ),
                       ),
-                      child: Icon(Icons.person, size: 16, color: isDark ? Colors.grey[400] : const Color(0xFF64748B)),
+                      child: Icon(
+                        Icons.person,
+                        size: 16,
+                        color: isDark
+                            ? Colors.grey[400]
+                            : const Color(0xFF64748B),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -368,23 +478,47 @@ class _PassengerOrdersTabState extends State<PassengerOrdersTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                              order['driver'] as String,
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: isDark ? Colors.grey[300] : theme.colorScheme.onSurface)
+                            order['driver'] as String,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.grey[300]
+                                  : theme.colorScheme.onSurface,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                              order['plate'] as String,
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: isDark ? Colors.grey[500] : const Color(0xFF64748B))
+                            order['plate'] as String,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? Colors.grey[500]
+                                  : const Color(0xFF64748B),
+                            ),
                           ),
                         ],
                       ),
                     ),
                     Text(
                       order['date'] as String,
-                      style: TextStyle(fontSize: 12, color: isDark ? Colors.grey[500] : const Color(0xFF64748B), fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? Colors.grey[500]
+                            : const Color(0xFF64748B),
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(width: 8),
-                    Icon(Icons.chevron_right_rounded, size: 20, color: isDark ? Colors.grey[600] : const Color(0xFF94A3B8)),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: isDark
+                          ? Colors.grey[600]
+                          : const Color(0xFF94A3B8),
+                    ),
                   ],
                 ),
               ),

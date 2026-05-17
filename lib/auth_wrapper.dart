@@ -24,10 +24,7 @@ class AuthWrapper extends StatelessWidget {
 
           // If user is logged in but hasn't verified email
           if (!user.emailVerified) {
-            return VerifyEmailScreen(
-              isDriver: false,
-              email: user.email ?? '',
-            );
+            return VerifyEmailScreen(isDriver: false, email: user.email ?? '');
           }
 
           // User is verified — fetch their Firestore profile
@@ -40,25 +37,32 @@ class AuthWrapper extends StatelessWidget {
               if (firestoreSnapshot.hasError) {
                 return Scaffold(
                   body: Center(
-                    child: Text('Error loading profile: ${firestoreSnapshot.error}'),
+                    child: Text(
+                      'Error loading profile: ${firestoreSnapshot.error}',
+                    ),
                   ),
                 );
               }
 
-              if (firestoreSnapshot.connectionState == ConnectionState.waiting) {
+              if (firestoreSnapshot.connectionState ==
+                  ConnectionState.waiting) {
                 return const _LoadingScreen();
               }
 
-              if (!firestoreSnapshot.hasData || !firestoreSnapshot.data!.exists) {
+              if (!firestoreSnapshot.hasData ||
+                  !firestoreSnapshot.data!.exists) {
                 // If data truly doesn't exist in Firestore, show an error instead of infinite loading
                 return const Scaffold(
                   body: Center(
-                    child: Text('User profile not found in database. Please sign up again.'),
+                    child: Text(
+                      'User profile not found in database. Please sign up again.',
+                    ),
                   ),
                 );
               }
 
-              final userData = firestoreSnapshot.data!.data() as Map<String, dynamic>;
+              final userData =
+                  firestoreSnapshot.data!.data() as Map<String, dynamic>;
               final role = userData['role'] ?? 'passenger';
 
               if (role == 'driver') {
@@ -84,11 +88,10 @@ class _LoadingScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor:
-          isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9),
-      body: const Center(
-        child: CircularProgressIndicator(),
-      ),
+      backgroundColor: isDark
+          ? const Color(0xFF0F172A)
+          : const Color(0xFFF1F5F9),
+      body: const Center(child: CircularProgressIndicator()),
     );
   }
 }
