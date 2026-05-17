@@ -23,7 +23,12 @@ class _DriverSignUpScreenState extends State<DriverSignUpScreen> {
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
-    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 300,
+      maxHeight: 300,
+      imageQuality: 50,
+    );
     if (pickedFile != null) {
       setState(() {
         _profileImage = File(pickedFile.path);

@@ -37,13 +37,25 @@ class AuthWrapper extends StatelessWidget {
                 .doc(user.uid)
                 .snapshots(),
             builder: (context, firestoreSnapshot) {
+              if (firestoreSnapshot.hasError) {
+                return Scaffold(
+                  body: Center(
+                    child: Text('Error loading profile: ${firestoreSnapshot.error}'),
+                  ),
+                );
+              }
+
               if (firestoreSnapshot.connectionState == ConnectionState.waiting) {
                 return const _LoadingScreen();
               }
 
               if (!firestoreSnapshot.hasData || !firestoreSnapshot.data!.exists) {
-                // Data not yet in Firestore — show loading briefly
-                return const _LoadingScreen();
+                // If data truly doesn't exist in Firestore, show an error instead of infinite loading
+                return const Scaffold(
+                  body: Center(
+                    child: Text('User profile not found in database. Please sign up again.'),
+                  ),
+                );
               }
 
               final userData = firestoreSnapshot.data!.data() as Map<String, dynamic>;

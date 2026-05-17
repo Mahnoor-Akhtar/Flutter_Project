@@ -1,6 +1,7 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'main.dart';
 
 class PassengerHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -12,15 +13,11 @@ class PassengerHomeTab extends StatefulWidget {
 }
 
 class _PassengerHomeTabState extends State<PassengerHomeTab> {
-  final Completer<GoogleMapController> _mapController = Completer();
+  final MapController _mapController = MapController();
 
   // Default camera: Lahore, Pakistan
-  static const CameraPosition _defaultPosition = CameraPosition(
-    target: LatLng(31.5204, 74.3587),
-    zoom: 14.5,
-  );
-
-  MapType _mapType = MapType.normal;
+  static const LatLng _defaultPosition = LatLng(31.5204, 74.3587);
+  static const double _defaultZoom = 14.5;
 
   @override
   Widget build(BuildContext context) {
@@ -33,21 +30,22 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
 
     return Stack(
       children: [
-        // 1. Real Google Map
-        GoogleMap(
-          mapType: _mapType,
-          initialCameraPosition: _defaultPosition,
-          myLocationEnabled: true,
-          myLocationButtonEnabled: false,
-          zoomControlsEnabled: false,
-          compassEnabled: false,
-          mapToolbarEnabled: false,
-          style: isDark ? _darkMapStyle : null,
-          onMapCreated: (GoogleMapController controller) {
-            if (!_mapController.isCompleted) {
-              _mapController.complete(controller);
-            }
-          },
+        // 1. Real Map using OpenStreetMap
+        FlutterMap(
+          mapController: _mapController,
+          options: const MapOptions(
+            initialCenter: _defaultPosition,
+            initialZoom: _defaultZoom,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: isDark
+                  ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+                  : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+              subdomains: const ['a', 'b', 'c', 'd'],
+              userAgentPackageName: 'com.example.sawari',
+            ),
+          ],
         ),
 
         // 2. Floating Menu Button
@@ -148,9 +146,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
             child: CircleAvatar(
               radius: 22,
               backgroundColor: theme.colorScheme.primaryContainer,
-              backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                  ? NetworkImage(photoUrl) as ImageProvider
-                  : const AssetImage('lib/assets/images/passenger.png'),
+              backgroundImage: getProfileImageProvider(photoUrl),
               child: photoUrl == null || photoUrl.isEmpty
                   ? Text(
                       name.isNotEmpty ? name[0].toUpperCase() : 'P',
@@ -168,30 +164,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
           right: 16,
           child: Column(
             children: [
-              Container(
-                decoration: BoxDecoration(
-                  boxShadow: [
-                    BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4))
-                  ],
-                ),
-                child: FloatingActionButton(
-                  heroTag: 'map_type_btn',
-                  backgroundColor: theme.scaffoldBackgroundColor,
-                  elevation: 0,
-                  mini: true,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onPressed: () {
-                    setState(() {
-                      _mapType = _mapType == MapType.normal ? MapType.hybrid : MapType.normal;
-                    });
-                  },
-                  child: Icon(Icons.layers_outlined, color: theme.colorScheme.primary),
-                ),
-              ),
-              const SizedBox(height: 10),
+
               Container(
                 decoration: BoxDecoration(
                   boxShadow: [
@@ -207,9 +180,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                   elevation: 0,
                   mini: true,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  onPressed: () async {
-                    final controller = await _mapController.future;
-                    controller.animateCamera(CameraUpdate.newCameraPosition(_defaultPosition));
+                  onPressed: () {
+                    _mapController.move(_defaultPosition, _defaultZoom);
                   },
                   child: Icon(Icons.my_location, color: theme.colorScheme.primary),
                 ),
@@ -552,19 +524,3 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     );
   }
 }
-
-// Dark map style JSON
-const String _darkMapStyle = '''
-[
-  {"elementType": "geometry", "stylers": [{"color": "#1d2c4d"}]},
-  {"elementType": "labels.text.fill", "stylers": [{"color": "#8ec3b9"}]},
-  {"elementType": "labels.text.stroke", "stylers": [{"color": "#1a3646"}]},
-  {"featureType": "administrative.country", "elementType": "geometry.stroke", "stylers": [{"color": "#4b6878"}]},
-  {"featureType": "road", "elementType": "geometry", "stylers": [{"color": "#304a7d"}]},
-  {"featureType": "road", "elementType": "geometry.stroke", "stylers": [{"color": "#255763"}]},
-  {"featureType": "road", "elementType": "labels.text.fill", "stylers": [{"color": "#98a5be"}]},
-  {"featureType": "road.highway", "elementType": "geometry", "stylers": [{"color": "#2c6675"}]},
-  {"featureType": "water", "elementType": "geometry", "stylers": [{"color": "#0e1626"}]},
-  {"featureType": "water", "elementType": "labels.text.fill", "stylers": [{"color": "#4e6d70"}]}
-]
-''';

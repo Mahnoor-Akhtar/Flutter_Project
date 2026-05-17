@@ -56,7 +56,7 @@ class _SplashScreenState extends State<SplashScreen>
 
       if (mounted) {
         // Reset System UI for the next screens if needed here, or let the next screen handle it
-        Navigator.of(context).pushReplacementNamed('/home');
+        Navigator.of(context).pushReplacementNamed('/get_started');
       }
     } on TickerCanceled {
       // The animation got canceled (e.g., user exited the app), do nothing

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 class DriverHomeTab extends StatefulWidget {
   const DriverHomeTab({super.key});
@@ -9,6 +11,11 @@ class DriverHomeTab extends StatefulWidget {
 
 class _DriverHomeTabState extends State<DriverHomeTab> {
   bool isOnline = false;
+  final MapController _mapController = MapController();
+
+  // Default camera: Lahore, Pakistan
+  static const LatLng _defaultPosition = LatLng(31.5204, 74.3587);
+  static const double _defaultZoom = 14.5;
 
   @override
   Widget build(BuildContext context) {
@@ -18,12 +25,22 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
 
     return Stack(
       children: [
-        // 1. Map Background
-        SizedBox.expand(
-          child: Image.asset(
-            isDark ? 'lib/assets/images/dark.png' : 'lib/assets/images/map.png',
-            fit: BoxFit.cover,
+        // 1. Real Map using OpenStreetMap
+        FlutterMap(
+          mapController: _mapController,
+          options: const MapOptions(
+            initialCenter: _defaultPosition,
+            initialZoom: _defaultZoom,
           ),
+          children: [
+            TileLayer(
+              urlTemplate: isDark
+                  ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+                  : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+              subdomains: const ['a', 'b', 'c', 'd'],
+              userAgentPackageName: 'com.example.sawari',
+            ),
+          ],
         ),
 
         // 2. Dim Overlay when Offline
@@ -135,7 +152,36 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
             ),
           ),
 
-        // 7. Earnings Bottom Sheet
+        // 7. Map Control Button (My Location)
+        if (isOnline)
+          Positioned(
+            bottom: MediaQuery.of(context).size.height * 0.38,
+            right: 16,
+            child: Container(
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.3 : 0.08),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: FloatingActionButton(
+                heroTag: 'driver_location_btn',
+                backgroundColor: theme.scaffoldBackgroundColor,
+                elevation: 0,
+                mini: true,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onPressed: () {
+                  _mapController.move(_defaultPosition, _defaultZoom);
+                },
+                child: Icon(Icons.my_location, color: theme.colorScheme.primary),
+              ),
+            ),
+          ),
+
+        // 8. Earnings Bottom Sheet
         _buildDriverBottomSheet(),
       ],
     );
@@ -197,7 +243,7 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                       ),
                       Switch(
                         value: isOnline,
-                        activeColor: const Color(0xFF10B981),
+                        activeThumbColor: const Color(0xFF10B981),
                         onChanged: (val) => setState(() => isOnline = val),
                       ),
                     ],

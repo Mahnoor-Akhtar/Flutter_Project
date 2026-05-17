@@ -68,7 +68,7 @@ class DriverProfileTab extends StatelessWidget {
                                       color: isDarkNow ? Colors.grey[500] : const Color(0xFF94A3B8))),
                               trailing: Switch(
                                 value: isDarkNow,
-                                activeColor: theme.colorScheme.primary,
+                                activeThumbColor: theme.colorScheme.primary,
                                 onChanged: (val) => themeNotifier.value = val ? ThemeMode.dark : ThemeMode.light,
                               ),
                             ),
@@ -153,9 +153,10 @@ class DriverProfileTab extends StatelessWidget {
                   boxShadow: [
                     BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.15), blurRadius: 24, offset: const Offset(0, 8))
                   ],
-                  image: photoUrl != null && photoUrl.isNotEmpty
-                      ? DecorationImage(image: NetworkImage(photoUrl), fit: BoxFit.cover)
-                      : const DecorationImage(image: AssetImage('lib/assets/images/driver.png'), fit: BoxFit.cover),
+                  image: DecorationImage(
+                    image: getProfileImageProvider(photoUrl, isDriver: true),
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
               Positioned(

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -15,7 +16,7 @@ class AuthService {
         email: email,
         password: password,
       );
-      
+
       // Check if email is verified
       if (userCredential.user != null && !userCredential.user!.emailVerified) {
         throw FirebaseAuthException(
@@ -23,7 +24,7 @@ class AuthService {
           message: 'Please verify your email before logging in.',
         );
       }
-      
+
       return userCredential;
     } catch (e) {
       rethrow;
@@ -39,27 +40,23 @@ class AuthService {
   }) async {
     try {
       // 1. Create User with Email and Password
-      UserCredential userCredential = await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      
+      UserCredential userCredential = await _auth
+          .createUserWithEmailAndPassword(email: email, password: password);
+
       String uid = userCredential.user!.uid;
 
       // 2. Send Verification Email
       await userCredential.user!.sendEmailVerification();
 
       String? photoUrl;
-      // 3. Upload Profile Photo if exists
+      // 3. Convert Profile Photo to Base64 if exists
       if (profileImage != null) {
         try {
-          Reference ref = _storage.ref().child('profile_images').child('$uid.jpg');
-          UploadTask uploadTask = ref.putFile(profileImage);
-          TaskSnapshot snapshot = await uploadTask.timeout(const Duration(seconds: 10));
-          photoUrl = await snapshot.ref.getDownloadURL();
+          List<int> imageBytes = await profileImage.readAsBytes();
+          photoUrl = base64Encode(imageBytes);
         } catch (e) {
-          print("Failed to upload profile image: $e");
-          // Proceed without photoUrl if upload fails
+          print("Failed to convert profile image to base64: $e");
+          // Proceed without photoUrl if conversion fails
         }
       }
 
@@ -69,9 +66,22 @@ class AuthService {
       userData['createdAt'] = FieldValue.serverTimestamp();
       userData['uid'] = uid;
 
-      await _firestore.collection('users').doc(uid).set(userData).timeout(const Duration(seconds: 10));
+      await _firestore
+          .collection('users')
+          .doc(uid)
+          .set(userData)
+          .timeout(const Duration(seconds: 10));
 
       return userCredential;
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  // Send Password Reset Email
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
     } catch (e) {
       rethrow;
     }

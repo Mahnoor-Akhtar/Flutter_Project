@@ -158,9 +158,10 @@ class PassengerProfileTab extends StatelessWidget {
                       offset: const Offset(0, 8),
                     ),
                   ],
-                  image: photoUrl != null && photoUrl.isNotEmpty
-                      ? DecorationImage(image: NetworkImage(photoUrl), fit: BoxFit.cover)
-                      : const DecorationImage(image: AssetImage('lib/assets/images/passenger.png'), fit: BoxFit.cover),
+                  image: DecorationImage(
+                    image: getProfileImageProvider(photoUrl),
+                    fit: BoxFit.cover,
+                  ),
                 ),
               ),
               Positioned(
