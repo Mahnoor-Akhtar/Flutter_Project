@@ -6,48 +6,59 @@ import 'role_selection.dart';
 class LocationAccessScreen extends StatelessWidget {
   const LocationAccessScreen({super.key});
 
+  static bool _isRequesting = false;
+
   Future<void> _handleAllowLocation(BuildContext context) async {
-    // 1. Check if location service is enabled
-    bool serviceEnabled = await Permission.location.serviceStatus.isEnabled;
-    if (!serviceEnabled) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please turn on your device Location (GPS) first.'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-      return;
-    }
+    if (_isRequesting) return;
+    _isRequesting = true;
 
-    // 2. Request permission
-    PermissionStatus status = await Permission.location.request();
+    try {
+      // 1. Check if location service is enabled
+      bool serviceEnabled = await Permission.location.serviceStatus.isEnabled;
+      if (!serviceEnabled) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please turn on your device Location (GPS) first.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
 
-    if (status.isGranted) {
-      if (context.mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (context) => const RoleSelectionScreen()),
-        );
+      // 2. Request permission
+      PermissionStatus status = await Permission.location.request();
+
+      if (status.isGranted) {
+        if (context.mounted) {
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (context) => const RoleSelectionScreen()),
+          );
+        }
+      } else if (status.isDenied) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Location access is required to find nearby drivers.'),
+            ),
+          );
+        }
+      } else if (status.isPermanentlyDenied) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please enable location in App Settings.'),
+            ),
+          );
+        }
+        openAppSettings();
       }
-    } else if (status.isDenied) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Location access is required to find nearby drivers.'),
-          ),
-        );
-      }
-    } else if (status.isPermanentlyDenied) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Please enable location in App Settings.'),
-          ),
-        );
-      }
-      openAppSettings();
+    } catch (e) {
+      debugPrint("Location permission request error: $e");
+    } finally {
+      _isRequesting = false;
     }
   }
 
