@@ -31,6 +31,7 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
 
   // Profile Image
   File? _profileImage;
+  bool _showImageError = false;
 
   Future<void> _pickImage() async {
     final picker = ImagePicker();
@@ -43,6 +44,7 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
     if (pickedFile != null) {
       setState(() {
         _profileImage = File(pickedFile.path);
+        _showImageError = false;
       });
     }
   }
@@ -99,9 +101,14 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
                           width: 120,
                           height: 120,
                           decoration: BoxDecoration(
-                            color: isDark ? Colors.white.withOpacity(0.05) : theme.colorScheme.primary.withOpacity(0.05),
+                            color: isDark ? Colors.white.withValues(alpha: 0.05) : theme.colorScheme.primary.withValues(alpha: 0.05),
                             shape: BoxShape.circle,
-                            border: Border.all(color: theme.colorScheme.primary.withOpacity(0.2), width: 2),
+                            border: Border.all(
+                              color: _showImageError
+                                  ? Colors.redAccent
+                                  : theme.colorScheme.primary.withValues(alpha: 0.2),
+                              width: _showImageError ? 3 : 2,
+                            ),
                             image: _profileImage != null
                                 ? DecorationImage(
                                     image: FileImage(_profileImage!),
@@ -113,7 +120,9 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
                               ? Icon(
                                   Icons.person,
                                   size: 64,
-                                  color: theme.colorScheme.primary.withOpacity(0.5),
+                                  color: _showImageError
+                                      ? Colors.redAccent.withValues(alpha: 0.6)
+                                      : theme.colorScheme.primary.withValues(alpha: 0.5),
                                 )
                               : null,
                         ),
@@ -123,7 +132,7 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
                           child: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: theme.colorScheme.primary,
+                              color: _showImageError ? Colors.redAccent : theme.colorScheme.primary,
                               shape: BoxShape.circle,
                               border: Border.all(color: theme.scaffoldBackgroundColor, width: 2),
                             ),
@@ -267,6 +276,24 @@ class _PassengerSignUpScreenState extends State<PassengerSignUpScreen> {
                         ? null
                         : () async {
                       if (_formKey.currentState!.validate()) {
+                        if (_profileImage == null) {
+                          setState(() => _showImageError = true);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: const Text(
+                                'Profile picture is required. Please select a photo.',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                              ),
+                              backgroundColor: Colors.redAccent,
+                              behavior: SnackBarBehavior.floating,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+
                         setState(() => _isLoading = true);
                         try {
                           await AuthService().signUpWithEmail(

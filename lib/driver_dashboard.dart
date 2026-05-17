@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'main.dart';
 import 'driver_home_tab.dart';
 import 'driver_earnings_tab.dart';
 import 'driver_history_tab.dart';
@@ -50,7 +52,15 @@ class _DriverDashboardState extends State<DriverDashboard> {
 
     return Scaffold(
       drawer: _buildDrawer(),
-      body: _getPage(_currentIndex),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          _getPage(0),
+          _getPage(1),
+          _getPage(2),
+          _getPage(3),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: theme.scaffoldBackgroundColor,
@@ -66,7 +76,6 @@ class _DriverDashboardState extends State<DriverDashboard> {
           currentIndex: _currentIndex,
           onTap: (index) => setState(() {
             _currentIndex = index;
-            _pages[index] = null;
           }),
           type: BottomNavigationBarType.fixed,
           backgroundColor: theme.scaffoldBackgroundColor,
@@ -138,89 +147,100 @@ class _DriverDashboardState extends State<DriverDashboard> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final name = widget.userData['name'] ?? 'Driver';
-    final photoUrl = widget.userData['photoUrl'] as String?;
-
     return Drawer(
       backgroundColor: theme.scaffoldBackgroundColor,
       child: SafeArea(
         child: Column(
           children: [
-            // Driver Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Row(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                        width: 2,
+            // Driver Header with StreamBuilder to update name & profile image dynamically
+            StreamBuilder<DocumentSnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(widget.userData['uid'])
+                  .snapshots(),
+              builder: (context, snapshot) {
+                Map<String, dynamic> data = widget.userData;
+                if (snapshot.hasData && snapshot.data!.exists) {
+                  data = snapshot.data!.data() as Map<String, dynamic>;
+                }
+
+                final name = data['name'] ?? 'Driver';
+                final photoUrl = data['photoUrl'] as String?;
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                            width: 2,
+                          ),
+                        ),
+                        child: CircleAvatar(
+                          backgroundImage: getProfileImageProvider(photoUrl, isDriver: true),
+                          backgroundColor: Colors.transparent,
+                        ),
                       ),
-                    ),
-                    child: CircleAvatar(
-                      backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                          ? NetworkImage(photoUrl) as ImageProvider
-                          : const AssetImage('lib/assets/images/driver.png'),
-                      backgroundColor: Colors.transparent,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurface,
-                            letterSpacing: -0.5,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(
-                              0xFFD4AF37,
-                            ).withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.star,
-                                size: 14,
-                                color: Color(0xFFD4AF37),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.onSurface,
+                                letterSpacing: -0.5,
                               ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Pro Driver',
-                                style: TextStyle(
-                                  color: Color(0xFFD4AF37),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
                               ),
-                            ],
-                          ),
+                              decoration: BoxDecoration(
+                                color: const Color(
+                                  0xFFD4AF37,
+                                ).withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.star,
+                                    size: 14,
+                                    color: Color(0xFFD4AF37),
+                                  ),
+                                  SizedBox(width: 4),
+                                  Text(
+                                    'Pro Driver',
+                                    style: TextStyle(
+                                      color: Color(0xFFD4AF37),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
 
             Divider(

@@ -103,8 +103,8 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                   'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
               subdomains: const ['0', '1', '2', '3'],
               userAgentPackageName: 'com.example.sawari',
-              tilesContainerBuilder: isDark
-                  ? (context, tilesContainer) {
+              tileBuilder: isDark
+                  ? (context, tileWidget, tile) {
                       return ColorFiltered(
                         colorFilter: const ColorFilter.matrix(<double>[
                           -0.90, 0, 0, 0, 230,
@@ -112,7 +112,7 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                           0, 0, -0.90, 0, 230,
                           0, 0, 0, 1, 0,
                         ]),
-                        child: tilesContainer,
+                        child: tileWidget,
                       );
                     }
                   : null,

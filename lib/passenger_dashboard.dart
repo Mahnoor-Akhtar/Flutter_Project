@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'main.dart';
 import 'passenger_home_tab.dart';
 import 'passenger_orders_tab.dart';
 import 'passenger_wallet_tab.dart';
@@ -51,7 +53,15 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
 
     return Scaffold(
       drawer: _buildDrawer(),
-      body: _getPage(_currentIndex),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: [
+          _getPage(0),
+          _getPage(1),
+          _getPage(2),
+          _getPage(3),
+        ],
+      ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: theme.scaffoldBackgroundColor,
@@ -68,7 +78,6 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
           onTap: (index) {
             setState(() {
               _currentIndex = index;
-              _pages[index] = null; // Reset so tab rebuilds with latest data
             });
           },
           type: BottomNavigationBarType.fixed,
@@ -141,81 +150,92 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    final name = widget.userData['name'] ?? 'Passenger';
-    final photoUrl = widget.userData['photoUrl'] as String?;
-
     return Drawer(
       backgroundColor: theme.scaffoldBackgroundColor,
       child: SafeArea(
         child: Column(
           children: [
             // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: Row(
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                        width: 2,
-                      ),
-                    ),
-                    child: CircleAvatar(
-                      backgroundImage: photoUrl != null && photoUrl.isNotEmpty
-                          ? NetworkImage(photoUrl) as ImageProvider
-                          : const AssetImage('lib/assets/images/passenger.png'),
-                      backgroundColor: Colors.transparent,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurface,
-                            letterSpacing: -0.5,
+            StreamBuilder<DocumentSnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(widget.userData['uid'])
+                  .snapshots(),
+              builder: (context, snapshot) {
+                Map<String, dynamic> data = widget.userData;
+                if (snapshot.hasData && snapshot.data!.exists) {
+                  data = snapshot.data!.data() as Map<String, dynamic>;
+                }
+
+                final name = data['name'] ?? 'Passenger';
+                final photoUrl = data['photoUrl'] as String?;
+
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(alpha: 0.2),
+                            width: 2,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(height: 4),
-                        Row(
+                        child: CircleAvatar(
+                          backgroundImage: getProfileImageProvider(photoUrl),
+                          backgroundColor: Colors.transparent,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            ...List.generate(
-                              5,
-                              (index) => Icon(
-                                Icons.star,
-                                size: 16,
-                                color: theme.colorScheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
                             Text(
-                              '4.80',
+                              name,
                               style: TextStyle(
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.onSurface,
+                                letterSpacing: -0.5,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                ...List.generate(
+                                  5,
+                                  (index) => Icon(
+                                    Icons.star,
+                                    size: 16,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '4.80',
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
 
             Divider(

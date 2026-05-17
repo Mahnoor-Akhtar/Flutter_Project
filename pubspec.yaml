@@ -98,10 +98,10 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 flutter_native_splash:
-  color: "#0F265C"
+  color: "#FFFFFF"
   image: "lib/assets/images/logo.png"
   android_12:
-    color: "#0F265C"
+    color: "#FFFFFF"
     image: "lib/assets/images/logo.png"
   fullscreen: true
 flutter_launcher_icons:
