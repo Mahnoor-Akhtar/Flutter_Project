@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'main.dart';
 import 'sawari_localization.dart';
+import 'services/ride_request_service.dart';
 
 class PassengerHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -59,6 +60,13 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
     _pickupAddress = tr('lahore_pakistan');
     _destinationAddress = tr('where_to');
     _getCurrentLocation();
+  }
+
+  @override
+  void dispose() {
+    // Make sure we don't leave an orphan "searching" ride request behind.
+    RideRequestService().cancelActiveRequest();
+    super.dispose();
   }
 
   String _getLanguageCode() {
@@ -1519,6 +1527,26 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   bookingStage = 1;
                                 });
                                 final fare = _userSelectedFare ?? _calculateFare(_selectedVehicle);
+
+                                // Broadcast a live ride request so any
+                                // online driver gets notified in real-time.
+                                if (_pickupLatLng != null && _destinationLatLng != null) {
+                                  RideRequestService().startRideRequest(
+                                    passengerId: widget.userData['uid'] ?? 'unknown',
+                                    passengerName: widget.userData['name'] ?? 'Passenger',
+                                    passengerPhone: widget.userData['phone'],
+                                    pickup: _pickupLatLng!,
+                                    pickupAddress: _pickupAddress,
+                                    destination: _destinationLatLng!,
+                                    destinationAddress: _destinationAddress,
+                                    vehicleType: _selectedVehicle,
+                                    fare: fare,
+                                  ).catchError((e) {
+                                    debugPrint('Failed to publish ride request: $e');
+                                    return '';
+                                  });
+                                }
+
                                 Timer(const Duration(seconds: 4), () async {
                                   try {
                                     final rideId = FirebaseFirestore.instance.collection('rides').doc().id;
@@ -1563,6 +1591,13 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   } catch (e) {
                                     debugPrint("Error processing dynamic booking transaction: $e");
                                   }
+
+                                  // Mark the live ride request as matched
+                                  // so listening drivers stop seeing it.
+                                  RideRequestService().markMatched(
+                                    driverId: 'mock_driver_uid_123',
+                                    driverName: 'Ali Raza',
+                                  );
 
                                   if (context.mounted) {
                                     setStateDialog(() {

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'services/ride_request_service.dart';
 
 class DriverHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -22,10 +24,118 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
 
   LatLng? _currentPosition;
 
+  // Live ride-request listener state
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _requestsSub;
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _activeRequests = [];
+  final Set<String> _seenRequestIds = <String>{};
+
   @override
   void initState() {
     super.initState();
     _getCurrentLocation();
+  }
+
+  @override
+  void dispose() {
+    _requestsSub?.cancel();
+    super.dispose();
+  }
+
+  void _startListeningForRequests() {
+    _requestsSub?.cancel();
+    _requestsSub = RideRequestService().activeRequestsStream().listen((snap) {
+      if (!mounted) return;
+      setState(() {
+        _activeRequests = snap.docs;
+      });
+
+      // Notify the driver of any brand-new request via a SnackBar.
+      for (final doc in snap.docs) {
+        if (_seenRequestIds.add(doc.id)) {
+          final data = doc.data();
+          final name = data['passengerName'] ?? 'A passenger';
+          final pickup = (data['pickup'] is Map)
+              ? (data['pickup']['address'] ?? '')
+              : '';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 4),
+              content: Text(
+                'New ride request from $name${pickup.isNotEmpty ? '\nPickup: $pickup' : ''}',
+                style: const TextStyle(color: Colors.white),
+              ),
+              action: SnackBarAction(
+                label: 'VIEW',
+                textColor: Colors.white,
+                onPressed: () => _focusOnRequest(doc),
+              ),
+            ),
+          );
+        }
+      }
+      // Drop ids that are no longer active so they re-notify if they come back.
+      final currentIds = snap.docs.map((d) => d.id).toSet();
+      _seenRequestIds.retainAll(currentIds);
+    }, onError: (e) {
+      debugPrint('Driver ride-requests stream error: $e');
+    });
+  }
+
+  void _stopListeningForRequests() {
+    _requestsSub?.cancel();
+    _requestsSub = null;
+    if (!mounted) return;
+    setState(() {
+      _activeRequests = [];
+      _seenRequestIds.clear();
+    });
+  }
+
+  LatLng? _passengerLatLng(Map<String, dynamic> data) {
+    final live = data['liveLocation'];
+    if (live is Map && live['lat'] is num && live['lng'] is num) {
+      return LatLng((live['lat'] as num).toDouble(), (live['lng'] as num).toDouble());
+    }
+    final pickup = data['pickup'];
+    if (pickup is Map && pickup['lat'] is num && pickup['lng'] is num) {
+      return LatLng((pickup['lat'] as num).toDouble(), (pickup['lng'] as num).toDouble());
+    }
+    return null;
+  }
+
+  void _focusOnRequest(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final pos = _passengerLatLng(doc.data());
+    if (pos != null) _mapController.move(pos, 15.5);
+  }
+
+  Future<void> _acceptRequest(
+      QueryDocumentSnapshot<Map<String, dynamic>> doc) async {
+    try {
+      await RideRequestService().acceptRequest(
+        requestId: doc.id,
+        driverId: widget.userData['uid'] ?? 'unknown_driver',
+        driverName: widget.userData['name'] ?? 'Driver',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ride accepted')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to accept: $e')),
+      );
+    }
+  }
+
+  void _setOnline(bool value) {
+    setState(() => isOnline = value);
+    if (value) {
+      _startListeningForRequests();
+    } else {
+      _stopListeningForRequests();
+    }
   }
 
   Future<void> _getCurrentLocation() async {
@@ -151,6 +261,47 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                   ),
                 ],
               ),
+
+            // Live passenger ride-request markers (only when online).
+            if (isOnline && _activeRequests.isNotEmpty)
+              MarkerLayer(
+                markers: [
+                  for (final doc in _activeRequests)
+                    if (_passengerLatLng(doc.data()) != null)
+                      Marker(
+                        point: _passengerLatLng(doc.data())!,
+                        width: 44,
+                        height: 44,
+                        child: GestureDetector(
+                          onTap: () => _focusOnRequest(doc),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.25),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF10B981),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: Colors.white, width: 2),
+                                ),
+                                child: const Icon(
+                                  Icons.person,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
           ],
         ),
 
@@ -256,7 +407,7 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
         if (!isOnline)
           Center(
             child: GestureDetector(
-              onTap: () => setState(() => isOnline = true),
+              onTap: () => _setOnline(true),
               child: Container(
                 width: 140,
                 height: 140,
@@ -423,12 +574,15 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
                       Switch(
                         value: isOnline,
                         activeThumbColor: const Color(0xFF10B981),
-                        onChanged: (val) => setState(() => isOnline = val),
+                        onChanged: _setOnline,
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 24),
+
+                // Incoming live ride requests (only when online)
+                if (isOnline) _buildIncomingRequestsSection(theme, isDark),
 
                 // Today's Summary
                 Text(
@@ -564,6 +718,248 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
               fontWeight: FontWeight.w600,
               color: isDark ? Colors.grey[400] : const Color(0xFF64748B),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIncomingRequestsSection(ThemeData theme, bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.notifications_active, color: Color(0xFF10B981)),
+            const SizedBox(width: 8),
+            Text(
+              'Live Ride Requests',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                '${_activeRequests.length}',
+                style: const TextStyle(
+                  color: Color(0xFF10B981),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_activeRequests.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color:
+                  isDark ? Colors.white.withOpacity(0.04) : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withOpacity(0.06)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Text(
+              'Waiting for passengers to request a ride...',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          )
+        else
+          Column(
+            children: [
+              for (final doc in _activeRequests)
+                _buildRequestCard(doc, theme, isDark),
+            ],
+          ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Widget _buildRequestCard(
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+    ThemeData theme,
+    bool isDark,
+  ) {
+    final data = doc.data();
+    final name = data['passengerName'] ?? 'Passenger';
+    final pickupAddr = (data['pickup'] is Map)
+        ? (data['pickup']['address'] ?? '') as String
+        : '';
+    final destAddr = (data['destination'] is Map)
+        ? (data['destination']['address'] ?? '') as String
+        : '';
+    final fareVal = data['fare'];
+    final fareStr = fareVal is num ? 'Rs. ${fareVal.toStringAsFixed(0)}' : '';
+    final vehicle = data['vehicleType'] ?? '';
+
+    final passengerPos = _passengerLatLng(data);
+    String distanceStr = '';
+    if (passengerPos != null && _currentPosition != null) {
+      final meters = Geolocator.distanceBetween(
+        _currentPosition!.latitude,
+        _currentPosition!.longitude,
+        passengerPos.latitude,
+        passengerPos.longitude,
+      );
+      distanceStr = meters < 1000
+          ? '${meters.toStringAsFixed(0)} m away'
+          : '${(meters / 1000).toStringAsFixed(1)} km away';
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.white.withOpacity(0.05) : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF10B981).withOpacity(0.35),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.3 : 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 18,
+                backgroundColor:
+                    const Color(0xFF10B981).withOpacity(0.15),
+                child: const Icon(Icons.person,
+                    color: Color(0xFF10B981), size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    if (distanceStr.isNotEmpty)
+                      Text(
+                        distanceStr,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (fareStr.isNotEmpty)
+                Text(
+                  fareStr,
+                  style: const TextStyle(
+                    color: Color(0xFF10B981),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (pickupAddr.isNotEmpty)
+            Row(
+              children: [
+                const Icon(Icons.my_location,
+                    size: 14, color: Color(0xFF10B981)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    pickupAddr,
+                    style: TextStyle(
+                        fontSize: 12, color: theme.colorScheme.onSurface),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          if (destAddr.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.location_on,
+                    size: 14, color: Colors.redAccent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    destAddr,
+                    style: TextStyle(
+                        fontSize: 12, color: theme.colorScheme.onSurface),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (vehicle.toString().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Vehicle: $vehicle',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _focusOnRequest(doc),
+                  icon: const Icon(Icons.location_searching, size: 16),
+                  label: const Text('View'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => _acceptRequest(doc),
+                  icon: const Icon(Icons.check, size: 16),
+                  label: const Text('Accept'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
