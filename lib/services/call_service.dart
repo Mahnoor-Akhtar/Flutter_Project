@@ -12,8 +12,8 @@ class CallService {
 
   // ⚠️ NOTE: Replace these with your actual AppID and AppSign from your ZegoCloud Admin Console
   // We use standard placeholder values that can be replaced by the developer.
-  static const int appId = 2056587641; 
-  static const String appSign = '50da9c3d969c47938a6df4218de1b8955161b0935cff4d68a7af32a0679c32b7';
+  static const int appId = 1620690593; 
+  static const String appSign = '2431ca4247b2d0d9c22629000376976927b0f20d039c9da147667aa4fc66fe27';
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
