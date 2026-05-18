@@ -44,6 +44,9 @@ dependencies:
   flutter_map: any
   latlong2: ^0.9.1
   geolocator: ^14.0.2
+  zego_uikit_prebuilt_call: any
+  zego_uikit_signaling_plugin: any
+  zego_uikit: any
 
 dev_dependencies:
   flutter_test:

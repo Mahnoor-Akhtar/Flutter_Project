@@ -9,6 +9,8 @@ import 'package:geolocator/geolocator.dart';
 import 'main.dart';
 import 'sawari_localization.dart';
 import 'services/ride_request_service.dart';
+import 'package:zego_uikit/zego_uikit.dart';
+import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
 
 class PassengerHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -1785,6 +1787,23 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   ),
                                 ],
                               ),
+                            ),
+                            const SizedBox(width: 10),
+                            ZegoSendCallInvitationButton(
+                              isVideoCall: false,
+                              invitees: [
+                                ZegoUIKitUser(
+                                  id: 'mock_driver_uid_123', // Linked to driver's unique UID
+                                  name: 'Ahmed Ali',
+                                ),
+                              ],
+                              icon: ButtonIcon(
+                                icon: const Icon(Icons.phone, color: Colors.white, size: 16),
+                                backgroundColor: Colors.green,
+                              ),
+                              iconSize: const Size(32, 32),
+                              buttonSize: const Size(38, 38),
+                              borderRadius: 12,
                             ),
                           ],
                         ),

@@ -7,6 +7,8 @@ import 'driver_dashboard.dart';
 import 'get_started.dart';
 import 'verify_email.dart';
 
+import 'services/call_service.dart';
+
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
 
@@ -73,6 +75,13 @@ class AuthWrapper extends StatelessWidget {
                 });
               }
 
+              // Initialize Zego Calling Service dynamically using Firebase Auth UID
+              final String uid = userData['uid'] ?? user.uid;
+              final String name = userData['name'] ?? 'User';
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                CallService().initializeCallService(uid: uid, name: name);
+              });
+
               final role = userData['role'] ?? 'passenger';
 
               if (role == 'driver') {
@@ -84,7 +93,10 @@ class AuthWrapper extends StatelessWidget {
           );
         }
 
-        // User is not logged in
+        // User is not logged in - deinitialize Zego Calling
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          CallService().deinitializeCallService();
+        });
         return const GetStartedScreen();
       },
     );

@@ -12,6 +12,7 @@ import 'safety_screen.dart';
 import 'settings_screen.dart';
 import 'help_support_screen.dart';
 import 'get_started.dart';
+import 'active_drivers_list_screen.dart';
 
 class PassengerDashboard extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -286,6 +287,19 @@ class _PassengerDashboardState extends State<PassengerDashboard> {
                     onTap: () {
                       Navigator.pop(context);
                       setState(() => _currentIndex = 0);
+                    },
+                  ),
+                  _buildDrawerItem(
+                    Icons.phone_in_talk_outlined,
+                    'Call Active Drivers',
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ActiveDriversListScreen(),
+                        ),
+                      );
                     },
                   ),
                   const SizedBox(height: 8),
