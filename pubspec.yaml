@@ -97,6 +97,7 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
 flutter_launcher_icons:
-    android: "launcher_icon"
-    ios: true
-    image_path: "lib/assets/images/logo.png"
+  android: "launcher_icon"
+  ios: true
+  image_path: "lib/assets/images/logo.png"
+  remove_alpha_ios: true
