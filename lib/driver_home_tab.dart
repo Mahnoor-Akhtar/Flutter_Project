@@ -5,6 +5,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'services/ride_request_service.dart';
+import 'chat_screen.dart';
+import 'package:zego_uikit/zego_uikit.dart';
+import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
+import 'main.dart'; // for getProfileImageProvider
 
 class DriverHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -489,198 +493,520 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.35,
-      minChildSize: 0.15,
-      maxChildSize: 0.6,
-      snap: true,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: BoxDecoration(
-            color: theme.scaffoldBackgroundColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(isDark ? 0.4 : 0.08),
-                blurRadius: 24,
-                offset: const Offset(0, -4),
-              ),
-            ],
-          ),
-          child: SingleChildScrollView(
-            controller: scrollController,
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Drag Handle
-                Center(
-                  child: Container(
-                    margin: const EdgeInsets.only(top: 12, bottom: 24),
-                    width: 48,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? Colors.grey[700]
-                          : const Color(0xFFE2E8F0),
-                      borderRadius: BorderRadius.circular(10),
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('rideRequests')
+          .where('driverId', isEqualTo: widget.userData['uid'])
+          .where('status', isEqualTo: 'matched')
+          .snapshots(),
+      builder: (context, matchSnap) {
+        final matches = matchSnap.data?.docs ?? [];
+        
+        if (matches.isNotEmpty) {
+          final matchDoc = matches.first;
+          final matchData = matchDoc.data() as Map<String, dynamic>;
+          final passengerId = matchData['passengerId'] ?? '';
+          final passengerName = matchData['passengerName'] ?? 'Passenger';
+          final passengerPhone = matchData['passengerPhone'] ?? '';
+          final fare = matchData['fare'] ?? 0.0;
+          final pickupAddress = matchData['pickup']?['address'] ?? 'Pickup';
+          final destinationAddress = matchData['destination']?['address'] ?? 'Destination';
+          
+          return DraggableScrollableSheet(
+            initialChildSize: 0.45,
+            minChildSize: 0.25,
+            maxChildSize: 0.7,
+            snap: true,
+            builder: (context, scrollController) {
+              return Container(
+                decoration: BoxDecoration(
+                  color: theme.scaffoldBackgroundColor,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: isDark ? 0.4 : 0.08),
+                      blurRadius: 24,
+                      offset: const Offset(0, -4),
                     ),
-                  ),
+                  ],
                 ),
-
-                // Offline/Online Toggle Card
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Colors.white.withOpacity(0.05)
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.white.withOpacity(0.05)
-                          : const Color(0xFFF1F5F9),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: SingleChildScrollView(
+                  controller: scrollController,
+                  physics: const BouncingScrollPhysics(),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      Center(
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 12, bottom: 20),
+                          width: 48,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.grey[700] : const Color(0xFFE2E8F0),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                      
+                      // Title
+                      Row(
                         children: [
-                          Text(
-                            'Accepting Rides',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                              color: theme.colorScheme.onSurface,
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF10B981),
+                              shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(width: 8),
                           Text(
-                            isOnline
-                                ? 'You are visible to passengers'
-                                : 'Go online to start earning',
+                            'Active Trip Matched',
                             style: TextStyle(
-                              color: isDark
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: theme.colorScheme.primary,
                             ),
                           ),
                         ],
                       ),
-                      Switch(
-                        value: isOnline,
-                        activeThumbColor: const Color(0xFF10B981),
-                        onChanged: _setOnline,
+                      const SizedBox(height: 16),
+                      
+                      // Passenger Info Card
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: isDark ? Colors.white.withValues(alpha: 0.04) : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 24,
+                                  backgroundImage: getProfileImageProvider(null, isDriver: false),
+                                  backgroundColor: Colors.transparent,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        passengerName,
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        passengerPhone,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: isDark ? Colors.grey[400] : Colors.grey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'Rs. ${fare is num ? fare.toStringAsFixed(0) : fare.toString()}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF10B981),
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 24),
+                            
+                            // Pickup
+                            Row(
+                              children: [
+                                const Icon(Icons.my_location, size: 16, color: Color(0xFF10B981)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    pickupAddress,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            
+                            // Destination
+                            Row(
+                              children: [
+                                const Icon(Icons.location_on, size: 16, color: Colors.redAccent),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    destinationAddress,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(height: 20),
+                      
+                      // Communication Options: Zego Call & Premium Chat
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ZegoSendCallInvitationButton(
+                              isVideoCall: false,
+                              invitees: [
+                                ZegoUIKitUser(
+                                  id: passengerId,
+                                  name: passengerName,
+                                ),
+                              ],
+                              icon: ButtonIcon(
+                                icon: const Icon(Icons.phone_in_talk, color: Colors.white, size: 16),
+                                backgroundColor: const Color(0xFF10B981),
+                              ),
+                              iconSize: const Size(36, 36),
+                              buttonSize: const Size(double.infinity, 48),
+                              borderRadius: 14,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: theme.colorScheme.primary,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: () {
+                                final chatRoomId = 'chat_${passengerId}_${widget.userData['uid']}';
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ChatScreen(
+                                      chatRoomId: chatRoomId,
+                                      senderId: widget.userData['uid'] ?? '',
+                                      senderName: widget.userData['name'] ?? 'Driver',
+                                      receiverId: passengerId,
+                                      receiverName: passengerName,
+                                      isReceiverDriver: false,
+                                    ),
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                              label: const Text(
+                                'Chat',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      
+                      // Complete Trip Action Button with Transaction updates
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: () async {
+                            try {
+                              // 1. Mark request status as completed
+                              await FirebaseFirestore.instance
+                                  .collection('rideRequests')
+                                  .doc(matchDoc.id)
+                                  .update({
+                                'status': 'completed',
+                                'updatedAt': FieldValue.serverTimestamp(),
+                              });
+                              
+                              // 2. Perform safe transaction to add earnings & trip counts to driver account
+                              final driverDocRef = FirebaseFirestore.instance
+                                  .collection('users')
+                                  .doc(widget.userData['uid']);
+                              await FirebaseFirestore.instance.runTransaction((transaction) async {
+                                final docSnap = await transaction.get(driverDocRef);
+                                if (docSnap.exists) {
+                                  final d = docSnap.data() as Map<String, dynamic>;
+                                  final double curEarnings = d['earnings'] is num 
+                                      ? (d['earnings'] as num).toDouble() 
+                                      : 0.0;
+                                  final double curTodayEarnings = d['todayEarnings'] is num 
+                                      ? (d['todayEarnings'] as num).toDouble() 
+                                      : 0.0;
+                                  final int curTrips = d['totalTrips'] is int 
+                                      ? d['totalTrips'] as int 
+                                      : 0;
+                                  final int curTodayTrips = d['todayTrips'] is int 
+                                      ? d['todayTrips'] as int 
+                                      : 0;
+                                      
+                                  transaction.update(driverDocRef, {
+                                    'earnings': curEarnings + fare,
+                                    'todayEarnings': curTodayEarnings + fare,
+                                    'totalTrips': curTrips + 1,
+                                    'todayTrips': curTodayTrips + 1,
+                                  });
+                                }
+                              });
+                              
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Trip completed successfully! Keep up the good work.'),
+                                    backgroundColor: Color(0xFF10B981),
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              debugPrint("Error completing trip transaction: $e");
+                            }
+                          },
+                          icon: const Icon(Icons.check, size: 20),
+                          label: const Text(
+                            'Complete Trip',
+                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+              );
+            },
+          );
+        }
 
-                // Incoming live ride requests (only when online)
-                if (isOnline) _buildIncomingRequestsSection(theme, isDark),
-
-                // Today's Summary
-                Text(
-                  'Today\'s Summary',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: theme.colorScheme.onSurface,
+        // Return default scrollable sheet if no active trip matches!
+        return DraggableScrollableSheet(
+          initialChildSize: 0.35,
+          minChildSize: 0.15,
+          maxChildSize: 0.6,
+          snap: true,
+          builder: (context, scrollController) {
+            return Container(
+              decoration: BoxDecoration(
+                color: theme.scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(isDark ? 0.4 : 0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, -4),
                   ),
-                ),
-                const SizedBox(height: 16),
+                ],
+              ),
+              child: SingleChildScrollView(
+                controller: scrollController,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Drag Handle
+                    Center(
+                      child: Container(
+                        margin: const EdgeInsets.only(top: 12, bottom: 24),
+                        width: 48,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.grey[700]
+                              : const Color(0xFFE2E8F0),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
 
-                StreamBuilder<DocumentSnapshot>(
-                  stream: FirebaseFirestore.instance
-                      .collection('users')
-                      .doc(widget.userData['uid'])
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    Map<String, dynamic> data = widget.userData;
-                    if (snapshot.hasData && snapshot.data!.exists) {
-                      data = snapshot.data!.data() as Map<String, dynamic>;
-                    }
+                    // Offline/Online Toggle Card
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withOpacity(0.05)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white.withOpacity(0.05)
+                              : const Color(0xFFF1F5F9),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Accepting Rides',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                  color: theme.colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                isOnline
+                                    ? 'You are visible to passengers'
+                                    : 'Go online to start earning',
+                                style: TextStyle(
+                                  color: isDark
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Switch(
+                            value: isOnline,
+                            activeThumbColor: const Color(0xFF10B981),
+                            onChanged: _setOnline,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
 
-                    final earningsVal = data['todayEarnings'] ?? data['earnings'] ?? 0.0;
-                    final earningsStr = earningsVal is num
-                        ? 'Rs. ${earningsVal.toStringAsFixed(0)}'
-                        : earningsVal.toString();
+                    // Incoming live ride requests (only when online)
+                    if (isOnline) _buildIncomingRequestsSection(theme, isDark),
 
-                    final tripsVal = data['todayTrips'] ?? data['totalTrips'] ?? 0;
-                    final tripsStr = tripsVal.toString();
+                    // Today's Summary
+                    Text(
+                      'Today\'s Summary',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
 
-                    final hoursVal = data['onlineHours'] ?? 0.0;
-                    final hoursStr = hoursVal is num
-                        ? '${hoursVal.toStringAsFixed(1)}h'
-                        : hoursVal.toString();
+                    StreamBuilder<DocumentSnapshot>(
+                      stream: FirebaseFirestore.instance
+                          .collection('users')
+                          .doc(widget.userData['uid'])
+                          .snapshots(),
+                      builder: (context, snapshot) {
+                        Map<String, dynamic> data = widget.userData;
+                        if (snapshot.hasData && snapshot.data!.exists) {
+                          data = snapshot.data!.data() as Map<String, dynamic>;
+                        }
 
-                    final acceptVal = data['acceptanceRate'] ?? 100.0;
-                    final acceptStr = acceptVal is num
-                        ? '${acceptVal.toStringAsFixed(0)}%'
-                        : acceptVal.toString();
+                        final earningsVal = data['todayEarnings'] ?? data['earnings'] ?? 0.0;
+                        final earningsStr = earningsVal is num
+                            ? 'Rs. ${earningsVal.toStringAsFixed(0)}'
+                            : earningsVal.toString();
 
-                    return Column(
-                      children: [
-                        Row(
+                        final tripsVal = data['todayTrips'] ?? data['totalTrips'] ?? 0;
+                        final tripsStr = tripsVal.toString();
+
+                        final hoursVal = data['onlineHours'] ?? 0.0;
+                        final hoursStr = hoursVal is num
+                            ? '${hoursVal.toStringAsFixed(1)}h'
+                            : hoursVal.toString();
+
+                        final acceptVal = data['acceptanceRate'] ?? 100.0;
+                        final acceptStr = acceptVal is num
+                            ? '${acceptVal.toStringAsFixed(0)}%'
+                            : acceptVal.toString();
+
+                        return Column(
                           children: [
-                            Expanded(
-                              child: _buildSummaryCard(
-                                'Earnings',
-                                earningsStr,
-                                Icons.attach_money,
-                                const Color(0xFF10B981),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildSummaryCard(
+                                    'Earnings',
+                                    earningsStr,
+                                    Icons.attach_money,
+                                    const Color(0xFF10B981),
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: _buildSummaryCard(
+                                    'Trips',
+                                    tripsStr,
+                                    Icons.route_outlined,
+                                    theme.colorScheme.primary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: _buildSummaryCard(
-                                'Trips',
-                                tripsStr,
-                                Icons.route_outlined,
-                                theme.colorScheme.primary,
-                              ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildSummaryCard(
+                                    'Time Online',
+                                    hoursStr,
+                                    Icons.access_time,
+                                    const Color(0xFFF59E0B),
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: _buildSummaryCard(
+                                    'Acceptance',
+                                    acceptStr,
+                                    Icons.check_circle_outline,
+                                    const Color(0xFF6366F1),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildSummaryCard(
-                                'Time Online',
-                                hoursStr,
-                                Icons.access_time,
-                                const Color(0xFFF59E0B),
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: _buildSummaryCard(
-                                'Acceptance',
-                                acceptStr,
-                                Icons.check_circle_outline,
-                                const Color(0xFF6366F1),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    );
-                  },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 32),
+                  ],
                 ),
-                const SizedBox(height: 32),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
-    );
-  }
 
   Widget _buildSummaryCard(
     String title,

@@ -11,6 +11,7 @@ import 'sawari_localization.dart';
 import 'services/ride_request_service.dart';
 import 'package:zego_uikit/zego_uikit.dart';
 import 'package:zego_uikit_prebuilt_call/zego_uikit_prebuilt_call.dart';
+import 'chat_screen.dart';
 
 class PassengerHomeTab extends StatefulWidget {
   final Map<String, dynamic> userData;
@@ -55,6 +56,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
   String _selectedVehicle = 'Ride';
   bool _isReverseGeocoding = false;
   double? _userSelectedFare;
+  Map<String, dynamic>? _selectedDriverData;
 
   @override
   void initState() {
@@ -1548,65 +1550,6 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                     return '';
                                   });
                                 }
-
-                                Timer(const Duration(seconds: 4), () async {
-                                  try {
-                                    final rideId = FirebaseFirestore.instance.collection('rides').doc().id;
-                                    
-                                    // 1. Write the completed ride record to Firestore
-                                    await FirebaseFirestore.instance.collection('rides').doc(rideId).set({
-                                      'passengerId': widget.userData['uid'],
-                                      'passengerName': widget.userData['name'] ?? 'Passenger',
-                                      'driverId': 'mock_driver_uid_123',
-                                      'driverName': 'Ali Raza',
-                                      'driverRating': 4.9,
-                                      'driverPlate': 'LEJ-749',
-                                      'fromAddress': _pickupAddress,
-                                      'toAddress': _destinationAddress,
-                                      'fare': fare,
-                                      'status': 'Completed',
-                                      'vehicleType': _selectedVehicle,
-                                      'date': FieldValue.serverTimestamp(),
-                                      'rating': 5.0,
-                                      'paymentType': 'Wallet',
-                                    });
-
-                                    // 2. Perform transaction to update passenger wallet balance and total spend
-                                    final userDocRef = FirebaseFirestore.instance.collection('users').doc(widget.userData['uid']);
-                                    await FirebaseFirestore.instance.runTransaction((transaction) async {
-                                      final userSnapshot = await transaction.get(userDocRef);
-                                      if (userSnapshot.exists) {
-                                        final data = userSnapshot.data() as Map<String, dynamic>;
-                                        final double currentBalance = data['walletBalance'] is num 
-                                            ? (data['walletBalance'] as num).toDouble() 
-                                            : 0.0;
-                                        final double currentSpend = data['totalSpend'] is num 
-                                            ? (data['totalSpend'] as num).toDouble() 
-                                            : 0.0;
-                                        
-                                        transaction.update(userDocRef, {
-                                          'walletBalance': currentBalance - fare,
-                                          'totalSpend': currentSpend + fare,
-                                        });
-                                      }
-                                    });
-                                  } catch (e) {
-                                    debugPrint("Error processing dynamic booking transaction: $e");
-                                  }
-
-                                  // Mark the live ride request as matched
-                                  // so listening drivers stop seeing it.
-                                  RideRequestService().markMatched(
-                                    driverId: 'mock_driver_uid_123',
-                                    driverName: 'Ali Raza',
-                                  );
-
-                                  if (context.mounted) {
-                                    setStateDialog(() {
-                                      bookingStage = 2;
-                                    });
-                                  }
-                                });
                               },
                               child: Text(
                                 tr('book_now'),
@@ -1617,53 +1560,224 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         ],
                       ),
                     ] else if (bookingStage == 1) ...[
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        height: 100,
-                        width: 100,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            const CircularProgressIndicator(strokeWidth: 3),
-                            Container(
-                              width: 60,
-                              height: 60,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(
-                                  alpha: 0.15,
-                                ),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Icons.search,
-                                color: theme.colorScheme.primary,
-                                size: 30,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 12),
                       Text(
-                        tr('finding_ride'),
+                        'Select an Available Driver',
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                           color: theme.colorScheme.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 4),
                       Text(
-                        tr('matching_driver'),
+                        'Tap on a driver to connect and start your journey',
                         style: TextStyle(
-                          fontSize: 13,
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
+                          fontSize: 12,
+                          color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                         ),
-                        textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        height: 250,
+                        child: StreamBuilder<QuerySnapshot>(
+                          stream: FirebaseFirestore.instance
+                              .collection('users')
+                              .where('role', isEqualTo: 'driver')
+                              .snapshots(),
+                          builder: (context, snap) {
+                            if (snap.hasError) {
+                              return Center(
+                                child: Text(
+                                  'Error: ${snap.error}',
+                                  style: const TextStyle(color: Colors.redAccent),
+                                ),
+                              );
+                            }
+                            if (snap.connectionState == ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              );
+                            }
+                            final drivers = snap.data?.docs ?? [];
+                            if (drivers.isEmpty) {
+                              return Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const CircularProgressIndicator(strokeWidth: 2),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'Looking for drivers online...',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            return ListView.builder(
+                              physics: const BouncingScrollPhysics(),
+                              itemCount: drivers.length,
+                              itemBuilder: (context, idx) {
+                                final dDoc = drivers[idx];
+                                final dData = dDoc.data() as Map<String, dynamic>;
+                                final dName = dData['name'] ?? 'Driver';
+                                final dPhone = dData['phone'] ?? '';
+                                final dPhoto = dData['photoUrl'] as String?;
+                                final dVehicle = dData['vehicle'] ?? 'Ride';
+                                final dPlate = dData['registration'] ?? '';
+
+                                return Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: BorderSide(
+                                      color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                                      width: 1,
+                                    ),
+                                  ),
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.03)
+                                      : const Color(0xFFF8FAFC),
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    leading: CircleAvatar(
+                                      radius: 24,
+                                      backgroundImage: getProfileImageProvider(dPhoto, isDriver: true),
+                                      backgroundColor: Colors.transparent,
+                                    ),
+                                    title: Text(
+                                      dName,
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
+                                    ),
+                                    subtitle: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '$dVehicle • $dPlate',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.star, color: Colors.amber, size: 12),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              '4.9',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    trailing: ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: theme.colorScheme.primary,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                      onPressed: () async {
+                                        final fare = _userSelectedFare ?? _calculateFare(_selectedVehicle);
+                                        
+                                        // Dynamic Match Processing
+                                        try {
+                                          final rideId = FirebaseFirestore.instance.collection('rides').doc().id;
+                                          
+                                          // 1. Create matching ride record in Firestore
+                                          await FirebaseFirestore.instance.collection('rides').doc(rideId).set({
+                                            'passengerId': widget.userData['uid'],
+                                            'passengerName': widget.userData['name'] ?? 'Passenger',
+                                            'driverId': dDoc.id,
+                                            'driverName': dName,
+                                            'driverPhone': dPhone,
+                                            'driverPlate': dPlate,
+                                            'driverVehicle': dVehicle,
+                                            'driverPhotoUrl': dPhoto,
+                                            'fromAddress': _pickupAddress,
+                                            'toAddress': _destinationAddress,
+                                            'fare': fare,
+                                            'status': 'Active', // Real-time active match!
+                                            'vehicleType': _selectedVehicle,
+                                            'date': FieldValue.serverTimestamp(),
+                                            'paymentType': 'Wallet',
+                                          });
+
+                                          // 2. Perform wallet balance transaction
+                                          final userDocRef = FirebaseFirestore.instance.collection('users').doc(widget.userData['uid']);
+                                          await FirebaseFirestore.instance.runTransaction((transaction) async {
+                                            final userSnapshot = await transaction.get(userDocRef);
+                                            if (userSnapshot.exists) {
+                                              final data = userSnapshot.data() as Map<String, dynamic>;
+                                              final double currentBalance = data['walletBalance'] is num 
+                                                  ? (data['walletBalance'] as num).toDouble() 
+                                                  : 0.0;
+                                              final double currentSpend = data['totalSpend'] is num 
+                                                  ? (data['totalSpend'] as num).toDouble() 
+                                                  : 0.0;
+                                              
+                                              transaction.update(userDocRef, {
+                                                'walletBalance': currentBalance - fare,
+                                                'totalSpend': currentSpend + fare,
+                                              });
+                                            }
+                                          });
+                                          
+                                          // Update live ride request status to matched
+                                          // so driver gets it instantly.
+                                          await RideRequestService().markMatched(
+                                            driverId: dDoc.id,
+                                            driverName: dName,
+                                          );
+
+                                          // Update state
+                                          setState(() {
+                                            _selectedDriverData = {
+                                              'uid': dDoc.id,
+                                              'name': dName,
+                                              'phone': dPhone,
+                                              'vehicle': dVehicle,
+                                              'registration': dPlate,
+                                              'photoUrl': dPhoto,
+                                            };
+                                          });
+
+                                          setStateDialog(() {
+                                            bookingStage = 2;
+                                          });
+                                        } catch (e) {
+                                          debugPrint("Error matched booking: $e");
+                                        }
+                                      },
+                                      child: const Text(
+                                        'Select',
+                                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                     ] else ...[
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -1707,23 +1821,22 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                         ),
                         child: Row(
                           children: [
-                            const CircleAvatar(
+                            CircleAvatar(
                               radius: 22,
-                              backgroundColor: Colors.blueAccent,
-                              child: Icon(
-                                Icons.person,
-                                color: Colors.white,
-                                size: 24,
+                              backgroundImage: getProfileImageProvider(
+                                _selectedDriverData?['photoUrl'],
+                                isDriver: true,
                               ),
+                              backgroundColor: Colors.transparent,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Ahmed Ali',
-                                    style: TextStyle(
+                                  Text(
+                                    _selectedDriverData?['name'] ?? 'Driver',
+                                    style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 15,
                                     ),
@@ -1737,7 +1850,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        '4.9 (120 rides)',
+                                        '4.9 (Pro Driver)',
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: theme.colorScheme.onSurface
@@ -1766,7 +1879,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      'LEJ-749',
+                                      _selectedDriverData?['registration'] ?? 'Plate',
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 12,
@@ -1776,7 +1889,7 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'White Corolla',
+                                    _selectedDriverData?['vehicle'] ?? 'Vehicle',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: theme.colorScheme.onSurface
@@ -1793,8 +1906,8 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                               isVideoCall: false,
                               invitees: [
                                 ZegoUIKitUser(
-                                  id: 'mock_driver_uid_123', // Linked to driver's unique UID
-                                  name: 'Ahmed Ali',
+                                  id: _selectedDriverData?['uid'] ?? 'unknown_driver',
+                                  name: _selectedDriverData?['name'] ?? 'Driver',
                                 ),
                               ],
                               icon: ButtonIcon(
@@ -1804,6 +1917,36 @@ class _PassengerHomeTabState extends State<PassengerHomeTab> {
                               iconSize: const Size(32, 32),
                               buttonSize: const Size(38, 38),
                               borderRadius: 12,
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              icon: Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(Icons.chat_bubble, color: Colors.white, size: 16),
+                              ),
+                              onPressed: () {
+                                final passengerId = widget.userData['uid'] ?? '';
+                                final driverId = _selectedDriverData?['uid'] ?? '';
+                                final chatRoomId = 'chat_${passengerId}_$driverId';
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ChatScreen(
+                                      chatRoomId: chatRoomId,
+                                      senderId: passengerId,
+                                      senderName: widget.userData['name'] ?? 'Passenger',
+                                      receiverId: driverId,
+                                      receiverName: _selectedDriverData?['name'] ?? 'Driver',
+                                      receiverPhotoUrl: _selectedDriverData?['photoUrl'],
+                                      isReceiverDriver: true,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),
