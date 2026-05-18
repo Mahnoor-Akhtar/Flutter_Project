@@ -1007,6 +1007,8 @@ class _DriverHomeTabState extends State<DriverHomeTab> {
           },
         );
       },
+    );
+  }
 
   Widget _buildSummaryCard(
     String title,
